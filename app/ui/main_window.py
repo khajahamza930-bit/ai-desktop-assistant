@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 
 from app.ui.theme import APP_STYLE
 from app.services.ai_worker import AIWorker
+from app.services.chat_storage import ChatStorage
 
 APP_NAME = "JARVIS"
 
@@ -43,13 +44,15 @@ class MainWindow(QMainWindow):
         self.nav_buttons = {}
         self.welcome = None
         self.chat_history = []
+        self.chat_storage = ChatStorage()
+        self.current_conversation_id = None
         self.ai_worker = None
         self.ai_request_succeeded = False
         self._closing = False
 
         self._build_interface()
         self._connect_signals()
-        self._show_welcome()
+        self._restore_latest_conversation()
 
     # ---------- Building the interface ----------
 
@@ -288,6 +291,46 @@ class MainWindow(QMainWindow):
 
     # ---------- Chat ----------
 
+    def _restore_latest_conversation(self):
+        conversations = self.chat_storage.list_conversations()
+
+        if conversations:
+            self._load_conversation(conversations[0]["id"])
+        else:
+            self.current_conversation_id = (
+                self.chat_storage.create_conversation()
+            )
+            self._show_welcome()
+
+    def _load_conversation(self, conversation_id):
+        self.current_conversation_id = conversation_id
+        self.chat_history.clear()
+        self.welcome = None
+
+        while self.messages_layout.count() > 1:
+            item = self.messages_layout.takeAt(0)
+            widget = item.widget()
+
+            if widget is not None:
+                widget.deleteLater()
+
+        messages = self.chat_storage.get_messages(conversation_id)
+
+        if not messages:
+            self._show_welcome()
+            return
+
+        for item in messages:
+            role = item["role"]
+            content = item["content"]
+
+            self.chat_history.append({
+                "role": role,
+                "text": content,
+            })
+
+            self._add_message(content, role == "user")
+
     def _show_welcome(self):
         self.welcome = QWidget()
         layout = QVBoxLayout(self.welcome)
@@ -390,6 +433,17 @@ class MainWindow(QMainWindow):
         if self.ai_worker is not None:
             return
 
+        try:
+            self.chat_storage.add_message(
+                self.current_conversation_id,
+                "user",
+                text,
+            )
+        except Exception as error:
+            print("JARVIS storage error:", error)
+            self.connection_status.setText("Chat storage issue")
+            return
+
         self._remove_welcome()
         self._add_message(text, True)
         self.message_input.clear()
@@ -424,6 +478,15 @@ class MainWindow(QMainWindow):
             "role": "assistant",
             "text": reply,
         })
+
+        try:
+            self.chat_storage.add_message(
+                self.current_conversation_id,
+                "assistant",
+                reply,
+            )
+        except Exception as error:
+            print("JARVIS storage error:", error)
 
         self.ai_request_succeeded = True
         self.connection_status.setText("AI engine: connected")
@@ -462,6 +525,14 @@ class MainWindow(QMainWindow):
         if self.ai_worker is not None:
             return
 
+        try:
+            new_conversation_id = self.chat_storage.create_conversation()
+        except Exception as error:
+            print("JARVIS storage error:", error)
+            self.connection_status.setText("Chat storage issue")
+            return
+
+        self.current_conversation_id = new_conversation_id
         self.chat_history.clear()
         self.welcome = None
 
