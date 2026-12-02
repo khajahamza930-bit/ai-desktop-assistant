@@ -4,6 +4,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMainWindow,
     QPushButton,
     QScrollArea,
@@ -143,7 +145,19 @@ class MainWindow(QMainWindow):
             layout.addWidget(button)
             self.nav_buttons[name] = button
 
-        layout.addStretch()
+        history_label = QLabel("CHAT HISTORY")
+        history_label.setObjectName("SectionLabel")
+        layout.addSpacing(18)
+        layout.addWidget(history_label)
+
+        self.history_list = QListWidget()
+        self.history_list.setObjectName("HistoryList")
+        self.history_list.setMinimumHeight(100)
+        self.history_list.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.history_list.setToolTip("Your saved conversations")
+        layout.addWidget(self.history_list, 1)
 
         # Status card at the bottom
         status_card = QFrame()
@@ -270,6 +284,7 @@ class MainWindow(QMainWindow):
         self.new_chat_button.clicked.connect(self._new_chat)
         self.send_button.clicked.connect(self._send_message)
         self.message_input.returnPressed.connect(self._send_message)
+        self.history_list.itemClicked.connect(self._open_conversation_item)
 
         # i=index remembers the right page number for each button
         for index, (name, _) in enumerate(PAGES):
@@ -289,6 +304,46 @@ class MainWindow(QMainWindow):
         for i, (page_name, _) in enumerate(PAGES):
             self.nav_buttons[page_name].setChecked(i == index)
 
+    def _refresh_conversation_list(self):
+        conversations = self.chat_storage.list_conversations()
+
+        self.history_list.blockSignals(True)
+        self.history_list.clear()
+
+        active_row = -1
+
+        for index, conversation in enumerate(conversations):
+            title = conversation["title"] or "New Chat"
+            item = QListWidgetItem(title)
+            item.setData(
+                Qt.ItemDataRole.UserRole,
+                conversation["id"],
+            )
+            item.setToolTip(title)
+            self.history_list.addItem(item)
+
+            if conversation["id"] == self.current_conversation_id:
+                active_row = index
+
+        self.history_list.setCurrentRow(active_row)
+        self.history_list.blockSignals(False)
+        self.history_list.setEnabled(self.ai_worker is None)
+
+    def _open_conversation_item(self, item):
+        if self.ai_worker is not None:
+            return
+
+        conversation_id = item.data(Qt.ItemDataRole.UserRole)
+
+        if not conversation_id:
+            return
+
+        if conversation_id == self.current_conversation_id:
+            return
+
+        self._load_conversation(conversation_id)
+        self._navigate(0)
+
     # ---------- Chat ----------
 
     def _restore_latest_conversation(self):
@@ -301,6 +356,7 @@ class MainWindow(QMainWindow):
                 self.chat_storage.create_conversation()
             )
             self._show_welcome()
+            self._refresh_conversation_list()
 
     def _load_conversation(self, conversation_id):
         self.current_conversation_id = conversation_id
@@ -318,6 +374,7 @@ class MainWindow(QMainWindow):
 
         if not messages:
             self._show_welcome()
+            self._refresh_conversation_list()
             return
 
         for item in messages:
@@ -330,6 +387,8 @@ class MainWindow(QMainWindow):
             })
 
             self._add_message(content, role == "user")
+
+        self._refresh_conversation_list()
 
     def _show_welcome(self):
         self.welcome = QWidget()
@@ -444,6 +503,7 @@ class MainWindow(QMainWindow):
             self.connection_status.setText("Chat storage issue")
             return
 
+        self._refresh_conversation_list()
         self._remove_welcome()
         self._add_message(text, True)
         self.message_input.clear()
@@ -460,6 +520,7 @@ class MainWindow(QMainWindow):
         self.send_button.setEnabled(False)
         self.message_input.setEnabled(False)
         self.new_chat_button.setEnabled(False)
+        self.history_list.setEnabled(False)
 
         self.ai_worker = AIWorker(
             text,
@@ -488,6 +549,7 @@ class MainWindow(QMainWindow):
         except Exception as error:
             print("JARVIS storage error:", error)
 
+        self._refresh_conversation_list()
         self.ai_request_succeeded = True
         self.connection_status.setText("AI engine: connected")
 
@@ -514,6 +576,7 @@ class MainWindow(QMainWindow):
         self.send_button.setEnabled(True)
         self.message_input.setEnabled(True)
         self.new_chat_button.setEnabled(True)
+        self.history_list.setEnabled(True)
 
         if self.ai_request_succeeded:
             self.connection_status.setText("AI engine: connected")
@@ -544,6 +607,7 @@ class MainWindow(QMainWindow):
                 widget.deleteLater()
 
         self._show_welcome()
+        self._refresh_conversation_list()
         self._navigate(0)
         self.message_input.clear()
         self.connection_status.setText("AI engine: connected")

@@ -86,6 +86,31 @@ QPushButton#NavButton:checked {
     font-weight: 600;
 }
 
+QListWidget#HistoryList {
+    background-color: transparent;
+    border: none;
+    outline: none;
+    padding: 2px 0;
+}
+
+QListWidget#HistoryList::item {
+    color: @TEXT_SOFT;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 6px;
+    margin: 1px 0;
+}
+
+QListWidget#HistoryList::item:hover {
+    background-color: @SURFACE_HOVER;
+    color: @TEXT;
+}
+
+QListWidget#HistoryList::item:selected {
+    background-color: @SURFACE_HOVER;
+    color: @GREEN;
+}
+
 QFrame#StatusCard {
     background-color: @SURFACE;
     border: 1px solid @BORDER;
