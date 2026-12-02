@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.ui.theme import APP_STYLE
+from app.services.ai_worker import AIWorker
 
 APP_NAME = "JARVIS"
 
@@ -41,6 +42,10 @@ class MainWindow(QMainWindow):
 
         self.nav_buttons = {}
         self.welcome = None
+        self.chat_history = []
+        self.ai_worker = None
+        self.ai_request_succeeded = False
+        self._closing = False
 
         self._build_interface()
         self._connect_signals()
@@ -176,7 +181,7 @@ class MainWindow(QMainWindow):
         title_box.addWidget(self.page_title)
         title_box.addWidget(self.page_subtitle)
 
-        self.connection_status = QLabel("AI engine: not connected")
+        self.connection_status = QLabel("AI engine: ready")
         self.connection_status.setObjectName("StatusPill")
 
         layout.addLayout(title_box)
@@ -228,7 +233,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(composer)
 
         hint = QLabel(
-            APP_NAME + " is in setup mode. AI replies will arrive in Phase 2."
+            APP_NAME + " is ready. Ask a question to get started."
         )
         hint.setObjectName("MutedText")
         hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -382,17 +387,82 @@ class MainWindow(QMainWindow):
         if not text:
             return
 
+        if self.ai_worker is not None:
+            return
+
         self._remove_welcome()
         self._add_message(text, True)
         self.message_input.clear()
 
+        history = [dict(item) for item in self.chat_history]
+        self.chat_history.append({
+            "role": "user",
+            "text": text,
+        })
+
+        self.ai_request_succeeded = False
+        self._closing = False
+        self.connection_status.setText("AI engine: thinking...")
+        self.send_button.setEnabled(False)
+        self.message_input.setEnabled(False)
+        self.new_chat_button.setEnabled(False)
+
+        self.ai_worker = AIWorker(
+            text,
+            history=history,
+            parent=self,
+        )
+
+        self.ai_worker.response_ready.connect(self._handle_ai_response)
+        self.ai_worker.error_occurred.connect(self._handle_ai_error)
+        self.ai_worker.finished.connect(self._on_worker_finished)
+        self.ai_worker.start()
+
+    def _handle_ai_response(self, reply):
+        self._add_message(reply, False)
+        self.chat_history.append({
+            "role": "assistant",
+            "text": reply,
+        })
+
+        self.ai_request_succeeded = True
+        self.connection_status.setText("AI engine: connected")
+
+    def _handle_ai_error(self, error):
+        print("JARVIS AI error:", error)
+
         self._add_message(
-            "The AI engine is not connected yet. "
-            "Real replies will be added in Phase 2.",
+            "I'm sorry, I couldn't get a response right now. "
+            "Please check your internet connection and try again.",
             False
         )
 
+        self.connection_status.setText("AI engine: connection issue")
+
+    def _on_worker_finished(self):
+        if self.ai_worker is not None:
+            self.ai_worker.deleteLater()
+            self.ai_worker = None
+
+        if self._closing:
+            self.close()
+            return
+
+        self.send_button.setEnabled(True)
+        self.message_input.setEnabled(True)
+        self.new_chat_button.setEnabled(True)
+
+        if self.ai_request_succeeded:
+            self.connection_status.setText("AI engine: connected")
+        elif self.connection_status.text() == "AI engine: thinking...":
+            self.connection_status.setText("AI engine: connection issue")
+
+        self.message_input.setFocus()
     def _new_chat(self):
+        if self.ai_worker is not None:
+            return
+
+        self.chat_history.clear()
         self.welcome = None
 
         while self.messages_layout.count() > 1:
@@ -405,3 +475,16 @@ class MainWindow(QMainWindow):
         self._show_welcome()
         self._navigate(0)
         self.message_input.clear()
+        self.connection_status.setText("AI engine: connected")
+
+    def closeEvent(self, event):
+        if self.ai_worker is not None and self.ai_worker.isRunning():
+            self._closing = True
+            self.send_button.setEnabled(False)
+            self.message_input.setEnabled(False)
+            self.new_chat_button.setEnabled(False)
+            self.connection_status.setText("AI engine: finishing request...")
+            event.ignore()
+            return
+
+        event.accept()
