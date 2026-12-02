@@ -1,8 +1,9 @@
 import json
+import queue
 from pathlib import Path
 
-import sounddevice as sd
 import pyttsx3
+import sounddevice as sd
 from vosk import KaldiRecognizer, Model, SetLogLevel
 
 
@@ -54,6 +55,60 @@ class AudioService:
         recognizer = KaldiRecognizer(self.model, sample_rate)
         recognizer.SetWords(False)
         recognizer.AcceptWaveform(recording.tobytes())
+
+        result = json.loads(recognizer.FinalResult())
+        return result.get("text", "").strip()
+
+    def listen_until_stopped(
+        self,
+        stop_event,
+        sample_rate=16000,
+        on_started=None,
+    ):
+        if not isinstance(sample_rate, int) or sample_rate <= 0:
+            raise ValueError("Sample rate must be a positive integer.")
+
+        audio_queue = queue.Queue(maxsize=32)
+        recognizer = KaldiRecognizer(self.model, sample_rate)
+        recognizer.SetWords(False)
+
+        def audio_callback(indata, frames, time_info, status):
+            try:
+                audio_queue.put_nowait(bytes(indata))
+            except queue.Full:
+                pass
+
+        try:
+            with sd.RawInputStream(
+                samplerate=sample_rate,
+                blocksize=4000,
+                channels=1,
+                dtype="int16",
+                callback=audio_callback,
+            ):
+                if on_started is not None:
+                    on_started()
+
+                while not stop_event.is_set():
+                    try:
+                        audio_data = audio_queue.get(timeout=0.1)
+                    except queue.Empty:
+                        continue
+
+                    recognizer.AcceptWaveform(audio_data)
+
+                while True:
+                    try:
+                        audio_data = audio_queue.get_nowait()
+                    except queue.Empty:
+                        break
+
+                    recognizer.AcceptWaveform(audio_data)
+
+        except Exception as error:
+            raise RuntimeError(
+                f"Microphone recording failed: {error}"
+            ) from error
 
         result = json.loads(recognizer.FinalResult())
         return result.get("text", "").strip()

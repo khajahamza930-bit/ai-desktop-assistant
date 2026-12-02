@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 from app.ui.theme import APP_STYLE
 from app.services.ai_worker import AIWorker
 from app.services.chat_storage import ChatStorage
+from app.services.voice_worker import VoiceWorker
 
 APP_NAME = "JARVIS"
 
@@ -49,6 +50,7 @@ class MainWindow(QMainWindow):
         self.chat_storage = ChatStorage()
         self.current_conversation_id = None
         self.ai_worker = None
+        self.voice_worker = None
         self.ai_request_succeeded = False
         self._closing = False
 
@@ -245,7 +247,13 @@ class MainWindow(QMainWindow):
         self.send_button.setObjectName("PrimaryButton")
         self.send_button.setCursor(Qt.CursorShape.PointingHandCursor)
 
+        self.mic_button = QPushButton("Mic")
+        self.mic_button.setObjectName("MicButton")
+        self.mic_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.mic_button.setToolTip("Start voice input")
+
         composer_layout.addWidget(self.message_input, 1)
+        composer_layout.addWidget(self.mic_button)
         composer_layout.addWidget(self.send_button)
         layout.addWidget(composer)
 
@@ -283,6 +291,7 @@ class MainWindow(QMainWindow):
     def _connect_signals(self):
         self.new_chat_button.clicked.connect(self._new_chat)
         self.send_button.clicked.connect(self._send_message)
+        self.mic_button.clicked.connect(self._toggle_voice_input)
         self.message_input.returnPressed.connect(self._send_message)
         self.history_list.itemClicked.connect(self._open_conversation_item)
 
@@ -489,7 +498,7 @@ class MainWindow(QMainWindow):
         if not text:
             return
 
-        if self.ai_worker is not None:
+        if self.ai_worker is not None or self.voice_worker is not None:
             return
 
         try:
@@ -518,6 +527,7 @@ class MainWindow(QMainWindow):
         self._closing = False
         self.connection_status.setText("AI engine: thinking...")
         self.send_button.setEnabled(False)
+        self.mic_button.setEnabled(False)
         self.message_input.setEnabled(False)
         self.new_chat_button.setEnabled(False)
         self.history_list.setEnabled(False)
@@ -570,10 +580,12 @@ class MainWindow(QMainWindow):
             self.ai_worker = None
 
         if self._closing:
-            self.close()
+            if self.voice_worker is None or not self.voice_worker.isRunning():
+                self.close()
             return
 
         self.send_button.setEnabled(True)
+        self.mic_button.setEnabled(True)
         self.message_input.setEnabled(True)
         self.new_chat_button.setEnabled(True)
         self.history_list.setEnabled(True)
@@ -584,8 +596,91 @@ class MainWindow(QMainWindow):
             self.connection_status.setText("AI engine: connection issue")
 
         self.message_input.setFocus()
+
+    def _toggle_voice_input(self):
+        if self._closing or self.ai_worker is not None:
+            return
+
+        if self.voice_worker is not None:
+            if self.voice_worker.isRunning():
+                self.voice_worker.stop()
+                self.mic_button.setText("Stopping...")
+                self.mic_button.setEnabled(False)
+                self.connection_status.setText("Voice input: stopping...")
+            return
+
+        self.voice_worker = VoiceWorker(parent=self)
+        self.voice_worker.listening_started.connect(
+            self._on_voice_listening_started
+        )
+        self.voice_worker.transcription_ready.connect(
+            self._handle_voice_transcription
+        )
+        self.voice_worker.error_occurred.connect(
+            self._handle_voice_error
+        )
+        self.voice_worker.finished.connect(
+            self._on_voice_worker_finished
+        )
+
+        self.send_button.setEnabled(False)
+        self.message_input.setEnabled(False)
+        self.new_chat_button.setEnabled(False)
+        self.history_list.setEnabled(False)
+
+        self.mic_button.setText("Stop")
+        self.mic_button.setToolTip("Stop voice recording")
+        self.connection_status.setText("Voice input: starting...")
+        self.voice_worker.start()
+
+    def _on_voice_listening_started(self):
+        self.connection_status.setText("Voice input: listening...")
+
+    def _handle_voice_transcription(self, text):
+        if text.strip():
+            self.message_input.setText(text.strip())
+            self.connection_status.setText(
+                "Voice input: transcription ready"
+            )
+        else:
+            self.connection_status.setText(
+                "Voice input: no speech detected"
+            )
+
+    def _handle_voice_error(self, error):
+        print("JARVIS voice error:", error)
+        self.connection_status.setText("Voice input: microphone issue")
+
+    def _on_voice_worker_finished(self):
+        if self.voice_worker is not None:
+            self.voice_worker.deleteLater()
+            self.voice_worker = None
+
+        if self._closing:
+            if self.ai_worker is None or not self.ai_worker.isRunning():
+                self.close()
+            return
+
+        self.mic_button.setText("Mic")
+        self.mic_button.setToolTip("Start voice input")
+        self.mic_button.setEnabled(True)
+
+        self.send_button.setEnabled(True)
+        self.message_input.setEnabled(True)
+        self.new_chat_button.setEnabled(True)
+        self.history_list.setEnabled(True)
+
+        if self.connection_status.text() in (
+            "Voice input: starting...",
+            "Voice input: stopping...",
+            "Voice input: listening...",
+        ):
+            self.connection_status.setText("AI engine: connected")
+
+        self.message_input.setFocus()
+
     def _new_chat(self):
-        if self.ai_worker is not None:
+        if self.ai_worker is not None or self.voice_worker is not None:
             return
 
         try:
@@ -613,12 +708,28 @@ class MainWindow(QMainWindow):
         self.connection_status.setText("AI engine: connected")
 
     def closeEvent(self, event):
-        if self.ai_worker is not None and self.ai_worker.isRunning():
+        ai_running = (
+            self.ai_worker is not None and self.ai_worker.isRunning()
+        )
+        voice_running = (
+            self.voice_worker is not None and self.voice_worker.isRunning()
+        )
+
+        if ai_running or voice_running:
             self._closing = True
+
             self.send_button.setEnabled(False)
+            self.mic_button.setEnabled(False)
             self.message_input.setEnabled(False)
             self.new_chat_button.setEnabled(False)
-            self.connection_status.setText("AI engine: finishing request...")
+            self.history_list.setEnabled(False)
+
+            if voice_running:
+                self.voice_worker.stop()
+
+            self.connection_status.setText(
+                "JARVIS: finishing background tasks..."
+            )
             event.ignore()
             return
 

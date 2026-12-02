@@ -239,6 +239,25 @@ QFrame#Composer {
     border-radius: 12px;
 }
 
+QPushButton#MicButton {
+    background-color: @SURFACE_HOVER;
+    color: @TEXT_SOFT;
+    border: 1px solid @BORDER;
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-weight: 600;
+}
+
+QPushButton#MicButton:hover {
+    border: 1px solid @CYAN;
+    color: @TEXT;
+}
+
+QPushButton#MicButton:disabled {
+    background-color: @SURFACE_HOVER;
+    color: @MUTED;
+}
+
 QLineEdit#MessageInput {
     background-color: transparent;
     border: none;
