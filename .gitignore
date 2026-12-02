@@ -6,3 +6,5 @@ data/*.db
 
 backups/
 *.bak
+
+/models/
