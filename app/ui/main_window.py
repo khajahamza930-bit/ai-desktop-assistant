@@ -17,7 +17,11 @@ from PySide6.QtWidgets import (
 from app.ui.theme import APP_STYLE
 from app.services.ai_worker import AIWorker
 from app.services.chat_storage import ChatStorage
+from app.services.application_service import ApplicationService
+from app.services.command_service import CommandService
 from app.services.voice_worker import VoiceWorker
+from app.services.shortcut_service import ShortcutService
+from app.ui.shortcut_dialog import ShortcutManagerDialog
 
 APP_NAME = "JARVIS"
 
@@ -51,6 +55,9 @@ class MainWindow(QMainWindow):
         self.current_conversation_id = None
         self.ai_worker = None
         self.voice_worker = None
+        self.command_service = CommandService()
+        self.application_service = ApplicationService()
+        self.shortcut_service = ShortcutService(self.chat_storage.db_path)
         self.ai_request_succeeded = False
         self._closing = False
 
@@ -231,6 +238,7 @@ class MainWindow(QMainWindow):
 
         self.chat_scroll.setWidget(self.messages_container)
         layout.addWidget(self.chat_scroll, 1)
+        layout.addWidget(self._build_quick_actions())
 
         # Message box at the bottom
         composer = QFrame()
@@ -266,6 +274,244 @@ class MainWindow(QMainWindow):
 
         return page
 
+    def _build_quick_actions(self):
+        panel = QFrame()
+        panel.setObjectName("QuickActionsPanel")
+
+        layout = QVBoxLayout(panel)
+        layout.setContentsMargins(12, 9, 12, 9)
+        layout.setSpacing(7)
+
+        heading_row = QHBoxLayout()
+        heading = QLabel("QUICK ACTIONS")
+        heading.setObjectName("QuickActionsHeading")
+
+        self.manage_shortcuts_button = QPushButton("Manage")
+        self.manage_shortcuts_button.setObjectName("QuickManageButton")
+        self.manage_shortcuts_button.setCursor(
+            Qt.CursorShape.PointingHandCursor
+        )
+
+        heading_row.addWidget(heading)
+        heading_row.addStretch()
+        heading_row.addWidget(self.manage_shortcuts_button)
+        layout.addLayout(heading_row)
+
+        app_row = QHBoxLayout()
+        app_row.setSpacing(7)
+
+        app_label = QLabel("APPS")
+        app_label.setObjectName("QuickActionsLabel")
+        app_label.setFixedWidth(72)
+        app_row.addWidget(app_label)
+
+        applications = [
+            ("Notepad", "notepad"),
+            ("Calculator", "calculator"),
+            ("VS Code", "vscode"),
+            ("File Explorer", "explorer"),
+        ]
+
+        for name, app_id in applications:
+            button = self._create_quick_button(name)
+            button.clicked.connect(
+                lambda checked=False, value=app_id:
+                    self._run_application_shortcut(value)
+            )
+            app_row.addWidget(button)
+
+        layout.addLayout(app_row)
+
+        ai_row = QHBoxLayout()
+        ai_row.setSpacing(7)
+
+        ai_label = QLabel("AI TOOLS")
+        ai_label.setObjectName("QuickActionsLabel")
+        ai_label.setFixedWidth(72)
+        ai_row.addWidget(ai_label)
+
+        ai_actions = [
+            (
+                "Explain",
+                "Help me understand a programming concept "
+                "step by step.",
+            ),
+            (
+                "Summarize",
+                "Help me summarize a piece of text. "
+                "Ask me to paste it.",
+            ),
+            (
+                "Translate",
+                "Help me translate text. Ask me for the text "
+                "and target language.",
+            ),
+            (
+                "Improve Writing",
+                "Help me improve a piece of writing. "
+                "Ask me to paste it.",
+            ),
+        ]
+
+        for name, prompt in ai_actions:
+            button = self._create_quick_button(name)
+            button.clicked.connect(
+                lambda checked=False, value=prompt:
+                    self._run_ai_shortcut(value)
+            )
+            ai_row.addWidget(button)
+
+        layout.addLayout(ai_row)
+
+        custom_row = QHBoxLayout()
+        custom_row.setSpacing(7)
+
+        custom_label = QLabel("MY SHORTCUTS")
+        custom_label.setObjectName("QuickActionsLabel")
+        custom_label.setFixedWidth(72)
+        custom_row.addWidget(custom_label)
+
+        self.custom_shortcuts_layout = QHBoxLayout()
+        self.custom_shortcuts_layout.setSpacing(7)
+        self.custom_shortcuts_layout.addStretch()
+        custom_row.addLayout(self.custom_shortcuts_layout, 1)
+
+        layout.addLayout(custom_row)
+
+        panel.setStyleSheet("""
+            QFrame#QuickActionsPanel {
+                background-color: #11171b;
+                border: 1px solid #263139;
+                border-radius: 10px;
+            }
+            QLabel#QuickActionsHeading {
+                color: #e6ebee;
+                font-size: 9pt;
+                font-weight: 600;
+                letter-spacing: 1px;
+            }
+            QLabel#QuickActionsLabel {
+                color: #707c86;
+                font-size: 8pt;
+                font-weight: 600;
+            }
+            QPushButton#QuickActionButton {
+                background-color: #192127;
+                color: #cbd5da;
+                border: 1px solid #303b43;
+                border-radius: 6px;
+                padding: 6px 10px;
+                min-height: 24px;
+            }
+            QPushButton#QuickActionButton:hover {
+                background-color: #1c302a;
+                color: #3ddc97;
+                border-color: #276348;
+            }
+            QPushButton#QuickManageButton {
+                background-color: #0f2a20;
+                color: #3ddc97;
+                border: 1px solid #17513a;
+                border-radius: 6px;
+                padding: 5px 12px;
+            }
+            QPushButton#QuickManageButton:hover {
+                background-color: #173b2c;
+            }
+        """)
+
+        self._refresh_custom_shortcuts()
+        return panel
+
+    @staticmethod
+    def _create_quick_button(name):
+        button = QPushButton(name)
+        button.setObjectName("QuickActionButton")
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+        return button
+
+    def _run_application_shortcut(self, application_id):
+        result = self.application_service.launch(application_id)
+        self.connection_status.setText(
+            "Quick action: " + result["message"]
+        )
+
+    def _run_ai_shortcut(self, prompt):
+        if self.ai_worker is not None or self.voice_worker is not None:
+            return
+
+        self.message_input.setText(prompt)
+        self._send_message()
+
+    def _run_custom_shortcut(self, shortcut_id):
+        shortcut = next(
+            (
+                item
+                for item in self.shortcut_service.list_shortcuts()
+                if item["id"] == shortcut_id
+            ),
+            None,
+        )
+
+        if shortcut is None:
+            self.connection_status.setText(
+                "Quick action: shortcut not found"
+            )
+            self._refresh_custom_shortcuts()
+            return
+
+        if shortcut["action_type"] == "application":
+            self._run_application_shortcut(shortcut["target"])
+        else:
+            self._run_ai_shortcut(shortcut["prompt"])
+
+    def _refresh_custom_shortcuts(self):
+        if not hasattr(self, "custom_shortcuts_layout"):
+            return
+
+        while self.custom_shortcuts_layout.count() > 1:
+            item = self.custom_shortcuts_layout.takeAt(0)
+            widget = item.widget()
+
+            if widget is not None:
+                widget.deleteLater()
+
+        shortcuts = self.shortcut_service.list_shortcuts()
+
+        for shortcut in shortcuts:
+            button = self._create_quick_button(shortcut["name"])
+            button.setToolTip(
+                "Run " + shortcut["name"]
+            )
+            button.clicked.connect(
+                lambda checked=False, value=shortcut["id"]:
+                    self._run_custom_shortcut(value)
+            )
+            self.custom_shortcuts_layout.insertWidget(
+                self.custom_shortcuts_layout.count() - 1,
+                button,
+            )
+
+        if not shortcuts:
+            empty_label = QLabel("No custom shortcuts yet")
+            empty_label.setObjectName("MutedText")
+            self.custom_shortcuts_layout.insertWidget(
+                0, empty_label
+            )
+
+    def _open_shortcut_manager(self):
+        dialog = ShortcutManagerDialog(
+            self.shortcut_service,
+            self,
+        )
+        dialog.exec()
+
+        if dialog.shortcuts_changed:
+            self._refresh_custom_shortcuts()
+            self.connection_status.setText(
+                "Quick actions: shortcuts updated"
+            )
+
     def _build_placeholder_page(self, title, description):
         page = QWidget()
         layout = QVBoxLayout(page)
@@ -292,6 +538,9 @@ class MainWindow(QMainWindow):
         self.new_chat_button.clicked.connect(self._new_chat)
         self.send_button.clicked.connect(self._send_message)
         self.mic_button.clicked.connect(self._toggle_voice_input)
+        self.manage_shortcuts_button.clicked.connect(
+            self._open_shortcut_manager
+        )
         self.message_input.returnPressed.connect(self._send_message)
         self.history_list.itemClicked.connect(self._open_conversation_item)
 
@@ -637,15 +886,30 @@ class MainWindow(QMainWindow):
         self.connection_status.setText("Voice input: listening...")
 
     def _handle_voice_transcription(self, text):
-        if text.strip():
-            self.message_input.setText(text.strip())
-            self.connection_status.setText(
-                "Voice input: transcription ready"
-            )
-        else:
+        transcription = text.strip() if isinstance(text, str) else ""
+
+        if not transcription:
             self.connection_status.setText(
                 "Voice input: no speech detected"
             )
+            return
+
+        self.message_input.setText(transcription)
+
+        command = self.command_service.parse(transcription)
+
+        if command is not None:
+            result = self.application_service.launch(
+                command["application"]
+            )
+            self.connection_status.setText(
+                "Voice command: " + result["message"]
+            )
+            return
+
+        self.connection_status.setText(
+            "Voice input: transcription ready"
+        )
 
     def _handle_voice_error(self, error):
         print("JARVIS voice error:", error)

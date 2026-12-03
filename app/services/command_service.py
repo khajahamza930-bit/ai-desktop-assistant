@@ -89,7 +89,7 @@ class CommandService:
             ("can", "you"),
             ("could", "you"),
             ("would", "you"),
-            ("कृपया",),
+            ("\u0915\u0943\u092a\u092f\u093e",),
         )
 
         for prefix in polite_prefixes:
@@ -100,44 +100,26 @@ class CommandService:
         if not tokens:
             return None
 
-        normalized = " ".join(tokens)
-
-        action_positions = [
-            index for index, token in enumerate(tokens)
-            if token in self.ACTIONS
-        ]
-
-        if not action_positions:
-            return None
-
         for app_id, details in self.APPLICATIONS.items():
-            for alias in sorted(
-                details["aliases"],
-                key=len,
-                reverse=True,
-            ):
+            for alias in details["aliases"]:
                 alias_tokens = alias.lower().split()
-                alias_length = len(alias_tokens)
 
-                for index in range(len(tokens) - alias_length + 1):
-                    if tokens[index:index + alias_length] != alias_tokens:
-                        continue
+                command_first = [
+                    [action, *alias_tokens] for action in self.ACTIONS
+                ]
 
-                    # Require an imperative command:
-                    # action first, or application followed immediately
-                    # by the action.
-                    valid_action = any(
-                        action_index == 0
-                        or (
-                            index == 0
-                            and action_index <= alias_length + 1
-                        )
-                        for action_index in action_positions
-                    )
+                command_last = [
+                    [*alias_tokens, action] for action in self.ACTIONS
+                ]
 
-                    if not valid_action:
-                        continue
+                if any(tokens == pattern for pattern in command_first):
+                    return {
+                        "intent": "open_application",
+                        "application": app_id,
+                        "display_name": details["name"],
+                    }
 
+                if any(tokens == pattern for pattern in command_last):
                     return {
                         "intent": "open_application",
                         "application": app_id,
