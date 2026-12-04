@@ -8,3 +8,9 @@ backups/
 *.bak
 
 /models/
+# Local backup files
+*.backup-*
+# Environment backup files
+.env.backup-*
+# Local editor settings
+.vscode/

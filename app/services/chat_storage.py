@@ -142,3 +142,33 @@ class ChatStorage:
             """, (conversation_id,)).fetchall()
 
         return [dict(row) for row in rows]
+
+    def rename_conversation(self, conversation_id, title):
+        clean_title = " ".join(str(title).split())
+        if not clean_title:
+            raise ValueError("Conversation title cannot be empty.")
+
+        if len(clean_title) > 60:
+            clean_title = clean_title[:57].rstrip() + "..."
+
+        timestamp = self._timestamp()
+
+        with self._connection() as connection:
+            cursor = connection.execute("""
+                UPDATE conversations
+                SET title = ?, updated_at = ?
+                WHERE id = ?
+            """, (clean_title, timestamp, conversation_id))
+
+            if cursor.rowcount == 0:
+                raise ValueError("Conversation not found.")
+
+    def delete_conversation(self, conversation_id):
+        with self._connection() as connection:
+            cursor = connection.execute("""
+                DELETE FROM conversations
+                WHERE id = ?
+            """, (conversation_id,))
+
+            if cursor.rowcount == 0:
+                raise ValueError("Conversation not found.")

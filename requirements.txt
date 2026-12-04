@@ -4,4 +4,3 @@ groq
 sounddevice
 pyttsx3
 vosk
-numpy
