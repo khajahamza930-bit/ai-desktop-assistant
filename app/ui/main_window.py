@@ -1,5 +1,6 @@
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QHBoxLayout,
     QInputDialog,
@@ -593,23 +594,87 @@ class MainWindow(QMainWindow):
 
     def _build_settings_page(self):
         page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(40, 40, 40, 40)
-        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        page_layout = QVBoxLayout(page)
+        page_layout.setContentsMargins(28, 24, 28, 24)
 
-        api_status = "Configured" if GROQ_API_KEY else "Missing (add GROQ_API_KEY in .env)"
-        card = self._build_info_card(
-            "Environment Configuration",
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(18)
+
+        heading = QLabel("JARVIS Configuration")
+        heading.setObjectName("InfoCardTitle")
+        layout.addWidget(heading)
+
+        description = QLabel(
+            "Review your assistant configuration, voice input, and local data."
+        )
+        description.setObjectName("InfoCardSubtitle")
+        description.setWordWrap(True)
+        layout.addWidget(description)
+
+        api_status = (
+            "Configured"
+            if GROQ_API_KEY
+            else "Not configured — add GROQ_API_KEY to your local .env file"
+        )
+
+        ai_card = self._build_info_card(
+            "AI ENGINE",
             [
-                ("AI Provider", "Groq"),
+                ("Provider", "Groq"),
                 ("Model", GROQ_MODEL or "Not set"),
                 ("API Key", api_status),
-                ("Voice Input", "Offline Vosk speech recognition"),
-                ("Chat Database", str(self.chat_storage.db_path)),
             ],
         )
-        layout.addWidget(card)
+        layout.addWidget(ai_card)
+
+        voice_card = self._build_info_card(
+            "VOICE INPUT",
+            [
+                ("Recognition Engine", "Offline Vosk"),
+                ("Input Mode", "Background microphone"),
+                ("Status", "Available when microphone is enabled"),
+            ],
+        )
+        layout.addWidget(voice_card)
+
+        storage_card = self._build_info_card(
+            "LOCAL STORAGE",
+            [
+                ("Chat History", "Enabled — SQLite"),
+                ("Database", str(self.chat_storage.db_path)),
+                ("Custom Shortcuts", "Stored in the local database"),
+            ],
+        )
+        layout.addWidget(storage_card)
+
+        actions_card = self._build_info_card(
+            "APPLICATION",
+            [
+                ("Assistant", "JARVIS Desktop Assistant"),
+                ("Interface", "Dark desktop interface"),
+                ("Configuration", "Local environment settings"),
+            ],
+        )
+        layout.addWidget(actions_card)
+
+        copy_button = QPushButton("Copy Database Location")
+        copy_button.setObjectName("SecondaryButton")
+        copy_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        copy_button.clicked.connect(self._copy_database_path)
+        layout.addWidget(copy_button, alignment=Qt.AlignmentFlag.AlignLeft)
+
+        layout.addStretch(1)
+        scroll.setWidget(content)
+        page_layout.addWidget(scroll)
         return page
+
+    def _copy_database_path(self):
+        QApplication.clipboard().setText(str(self.chat_storage.db_path))
+        self.connection_status.setText("Database location copied")
 
     # ---------- Signals ----------
 
