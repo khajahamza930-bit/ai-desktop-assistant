@@ -1105,6 +1105,7 @@ class MainWindow(QMainWindow):
 
         self._set_busy_controls(True)
         self.ai_worker.response_ready.connect(self._handle_ai_response)
+        self.ai_worker.command_ready.connect(self._handle_ai_command)
         self.ai_worker.cancelled.connect(self._handle_ai_cancelled)
         self.ai_worker.error_occurred.connect(self._handle_ai_error)
         self.ai_worker.finished.connect(self._on_worker_finished)
@@ -1152,6 +1153,7 @@ class MainWindow(QMainWindow):
         self.ai_worker = AIWorker(
             prompt,
             history=history,
+            classify_commands=False,
             parent=self,
         )
 
@@ -1225,6 +1227,10 @@ class MainWindow(QMainWindow):
             state="ready",
             sidebar_text="Interface online",
         )
+
+    def _handle_ai_command(self, application):
+        result = self.application_service.launch(application)
+        self._handle_ai_response(result["message"])
 
     def _handle_ai_error(self, error):
         print("JARVIS AI error:", error)

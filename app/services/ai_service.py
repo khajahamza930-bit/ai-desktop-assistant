@@ -1,3 +1,4 @@
+import json
 from groq import Groq
 
 from app.core.config import GROQ_API_KEY, GROQ_MODEL, validate_config
@@ -81,6 +82,72 @@ class AIService:
             raise RuntimeError("Groq returned an empty response.")
 
         return reply.strip()
+
+    def classify_application_intent(
+        self,
+        message,
+        allowed_applications,
+        cancellation_event=None,
+    ):
+        """Return an approved application ID, or None when intent is unclear."""
+        allowed = sorted({
+            item for item in allowed_applications
+            if isinstance(item, str) and item
+        })
+
+        if not message or not allowed:
+            return None
+
+        if cancellation_event is not None and cancellation_event.is_set():
+            return None
+
+        system_prompt = (
+            "You classify a user's message into a desktop application intent. "
+            "Only select an application when the user clearly intends to use it. "
+            "Do not infer an application from vague or unrelated conversation. "
+            "Do not act on negated, hypothetical, or quoted instructions. "
+            "You may select only an ID from the supplied allowlist. "
+            "Return JSON only, using exactly this shape: "
+            '{"application": "approved_id"} or {"application": null}.'
+        )
+
+        user_prompt = (
+            "Allowed application IDs: "
+            + json.dumps(allowed)
+            + "\nUser message: "
+            + message
+        )
+
+        try:
+            completion = self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+                response_format={"type": "json_object"},
+                temperature=0,
+                max_completion_tokens=100,
+            )
+
+            if cancellation_event is not None and cancellation_event.is_set():
+                return None
+
+            content = completion.choices[0].message.content
+            result = json.loads(content)
+
+            if not isinstance(result, dict):
+                return None
+
+            application = result.get("application")
+            if application in allowed:
+                return application
+
+        except Exception:
+            # Classification failure must not prevent ordinary chat.
+            return None
+
+        return None
 
     def close(self):
         self.client.close()
