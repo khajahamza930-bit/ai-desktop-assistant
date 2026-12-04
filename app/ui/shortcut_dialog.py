@@ -47,39 +47,42 @@ class ShortcutEditorDialog(QDialog):
         description.setWordWrap(True)
         layout.addWidget(description)
 
-        form = QFormLayout()
-        form.setSpacing(12)
+        self.form = QFormLayout()
+        self.form.setSpacing(12)
 
         self.name_input = QLineEdit()
         self.name_input.setPlaceholderText("Example: Explain my code")
         self.name_input.setMaxLength(32)
-        form.addRow("Shortcut name", self.name_input)
+        self.form.addRow("Shortcut name", self.name_input)
 
         self.type_combo = QComboBox()
         self.type_combo.addItem("Launch application", "application")
         self.type_combo.addItem("Send AI prompt", "ai")
-        form.addRow("Action type", self.type_combo)
+        self.form.addRow("Action type", self.type_combo)
 
         self.application_combo = QComboBox()
         for app_id, details in ApplicationService.APPLICATIONS.items():
             self.application_combo.addItem(
                 details["name"], app_id
             )
-        form.addRow("Application", self.application_combo)
+        self.form.addRow("Application", self.application_combo)
 
         self.prompt_input = QPlainTextEdit()
         self.prompt_input.setPlaceholderText(
             "Write the instructions JARVIS should follow..."
         )
         self.prompt_input.setMaximumHeight(130)
-        form.addRow("AI prompt", self.prompt_input)
+        self.form.addRow("AI prompt", self.prompt_input)
 
-        layout.addLayout(form)
+        layout.addLayout(self.form)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save
             | QDialogButtonBox.StandardButton.Cancel
         )
+        save_button = buttons.button(QDialogButtonBox.StandardButton.Save)
+        if save_button is not None:
+            save_button.setObjectName("PrimaryButton")
         buttons.accepted.connect(self._accept_values)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -109,53 +112,12 @@ class ShortcutEditorDialog(QDialog):
 
         self._update_fields()
 
-        self.setStyleSheet("""
-            QDialog {
-                background-color: #11151a;
-                color: #e6ebee;
-            }
-            QLabel {
-                color: #a9b3bb;
-            }
-            QLabel#DialogHeading {
-                color: #e6ebee;
-                font-size: 16pt;
-                font-weight: 600;
-            }
-            QLabel#DialogDescription {
-                color: #707c86;
-            }
-            QLineEdit, QComboBox, QPlainTextEdit {
-                background-color: #151a1f;
-                color: #e6ebee;
-                border: 1px solid #303942;
-                border-radius: 7px;
-                padding: 8px;
-                selection-background-color: #17513a;
-            }
-            QComboBox QAbstractItemView {
-                background-color: #151a1f;
-                color: #e6ebee;
-                selection-background-color: #17513a;
-            }
-            QPushButton {
-                background-color: #1b2127;
-                color: #e6ebee;
-                border: 1px solid #303942;
-                border-radius: 7px;
-                padding: 8px 14px;
-            }
-            QPushButton:hover {
-                border-color: #22c7d6;
-            }
-        """)
-
     def _update_fields(self):
         is_application = (
             self.type_combo.currentData() == "application"
         )
-        self.application_combo.setVisible(is_application)
-        self.prompt_input.setVisible(not is_application)
+        self.form.setRowVisible(self.application_combo, is_application)
+        self.form.setRowVisible(self.prompt_input, not is_application)
 
     def _accept_values(self):
         name = self.name_input.text().strip()
@@ -223,15 +185,23 @@ class ShortcutManagerDialog(QDialog):
         layout.addWidget(description)
 
         self.shortcut_list = QListWidget()
-        self.shortcut_list.setSpacing(5)
+        self.shortcut_list.setSpacing(4)
+        self.shortcut_list.itemDoubleClicked.connect(
+            lambda _item: self._edit_shortcut()
+        )
         layout.addWidget(self.shortcut_list, 1)
 
         actions = QHBoxLayout()
+        actions.setSpacing(8)
 
         self.add_button = QPushButton("Add")
+        self.add_button.setObjectName("PrimaryButton")
         self.edit_button = QPushButton("Edit")
+        self.edit_button.setObjectName("SecondaryButton")
         self.delete_button = QPushButton("Delete")
+        self.delete_button.setObjectName("DangerButton")
         self.close_button = QPushButton("Close")
+        self.close_button.setObjectName("SecondaryButton")
 
         self.add_button.clicked.connect(self._add_shortcut)
         self.edit_button.clicked.connect(self._edit_shortcut)
@@ -245,49 +215,6 @@ class ShortcutManagerDialog(QDialog):
         actions.addWidget(self.close_button)
 
         layout.addLayout(actions)
-
-        self.setStyleSheet("""
-            QDialog {
-                background-color: #11151a;
-                color: #e6ebee;
-            }
-            QLabel {
-                color: #a9b3bb;
-            }
-            QLabel#DialogHeading {
-                color: #e6ebee;
-                font-size: 16pt;
-                font-weight: 600;
-            }
-            QLabel#DialogDescription {
-                color: #707c86;
-            }
-            QListWidget {
-                background-color: #151a1f;
-                color: #e6ebee;
-                border: 1px solid #303942;
-                border-radius: 8px;
-                padding: 6px;
-            }
-            QListWidget::item {
-                padding: 10px;
-                border-radius: 5px;
-            }
-            QListWidget::item:selected {
-                background-color: #0f2a20;
-                color: #3ddc97;
-            }
-            QPushButton {
-                background-color: #1b2127;
-                color: #e6ebee;
-                border: 1px solid #303942;
-                border-radius: 7px;
-                padding: 8px 12px;
-            }
-            QPushButton:hover {
-                border-color: #22c7d6;
-            }
-        """)
 
         self._refresh_list()
 

@@ -2,20 +2,28 @@ import re
 
 # All colors live here. Change a color once and the whole app updates.
 COLORS = {
-    "BG": "#0d1013",
-    "SIDEBAR": "#11151a",
-    "SURFACE": "#151a1f",
-    "SURFACE_HOVER": "#1b2127",
-    "BORDER": "#232a31",
-    "TEXT": "#e6ebee",
-    "TEXT_SOFT": "#a9b3bb",
-    "MUTED": "#707c86",
+    "BG": "#0b0f14",
+    "SIDEBAR": "#10161d",
+    "SURFACE": "#151c24",
+    "SURFACE_ALT": "#19222c",
+    "SURFACE_HOVER": "#1d2733",
+    "BORDER": "#25313e",
+    "BORDER_STRONG": "#334354",
+    "TEXT": "#eaf0f4",
+    "TEXT_SOFT": "#b4c0ca",
+    "MUTED": "#768594",
     "GREEN": "#3ddc97",
     "GREEN_HOVER": "#5be8ab",
-    "GREEN_DARK": "#0f2a20",
-    "GREEN_BORDER": "#17513a",
-    "ON_GREEN": "#06140d",
+    "GREEN_DARK": "#0f2c22",
+    "GREEN_BORDER": "#1e6147",
+    "ON_GREEN": "#05140d",
     "CYAN": "#22c7d6",
+    "CYAN_DARK": "#0f2930",
+    "AMBER": "#f5b041",
+    "AMBER_DARK": "#2e220f",
+    "RED": "#f06565",
+    "RED_DARK": "#331619",
+    "RED_BORDER": "#6e2930",
 }
 
 STYLE_TEMPLATE = """
@@ -33,6 +41,15 @@ QLabel {
     background-color: transparent;
 }
 
+QToolTip {
+    background-color: @SURFACE_ALT;
+    color: @TEXT;
+    border: 1px solid @BORDER_STRONG;
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-size: 9pt;
+}
+
 /* ---------- Sidebar ---------- */
 
 QFrame#Sidebar {
@@ -43,7 +60,7 @@ QFrame#Sidebar {
 QLabel#Logo {
     background-color: @GREEN;
     color: @ON_GREEN;
-    border-radius: 9px;
+    border-radius: 10px;
     font-size: 15pt;
     font-weight: 800;
 }
@@ -52,17 +69,19 @@ QLabel#Brand {
     color: @TEXT;
     font-size: 14pt;
     font-weight: 700;
+    letter-spacing: 0.5px;
 }
 
 QLabel#BrandSubtitle {
     color: @MUTED;
-    font-size: 8pt;
+    font-size: 8.5pt;
 }
 
 QLabel#SectionLabel {
     color: @MUTED;
     font-size: 8pt;
-    font-weight: 600;
+    font-weight: 700;
+    letter-spacing: 0.8px;
     padding-left: 4px;
 }
 
@@ -71,7 +90,7 @@ QPushButton#NavButton {
     color: @TEXT_SOFT;
     text-align: left;
     padding: 10px 14px;
-    border: none;
+    border: 1px solid transparent;
     border-radius: 8px;
 }
 
@@ -81,9 +100,23 @@ QPushButton#NavButton:hover {
 }
 
 QPushButton#NavButton:checked {
-    background-color: @SURFACE_HOVER;
+    background-color: @GREEN_DARK;
+    border: 1px solid @GREEN_BORDER;
     color: @GREEN;
     font-weight: 600;
+}
+
+QLineEdit#HistorySearch {
+    background-color: @SURFACE;
+    color: @TEXT;
+    border: 1px solid @BORDER;
+    border-radius: 8px;
+    padding: 7px 10px;
+    font-size: 9pt;
+}
+
+QLineEdit#HistorySearch:focus {
+    border: 1px solid @CYAN;
 }
 
 QListWidget#HistoryList {
@@ -95,10 +128,10 @@ QListWidget#HistoryList {
 
 QListWidget#HistoryList::item {
     color: @TEXT_SOFT;
-    padding: 8px 10px;
-    border: none;
-    border-radius: 6px;
-    margin: 1px 0;
+    padding: 9px 10px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    margin: 2px 0;
 }
 
 QListWidget#HistoryList::item:hover {
@@ -107,19 +140,33 @@ QListWidget#HistoryList::item:hover {
 }
 
 QListWidget#HistoryList::item:selected {
-    background-color: @SURFACE_HOVER;
+    background-color: @SURFACE_ALT;
+    border: 1px solid @GREEN_BORDER;
     color: @GREEN;
+    font-weight: 600;
 }
 
 QFrame#StatusCard {
     background-color: @SURFACE;
     border: 1px solid @BORDER;
-    border-radius: 8px;
+    border-radius: 10px;
 }
 
 QLabel#StatusDot {
     color: @GREEN;
-    font-size: 8pt;
+    font-size: 9pt;
+}
+
+QLabel#StatusDot[status="busy"] {
+    color: @AMBER;
+}
+
+QLabel#StatusDot[status="listening"] {
+    color: @CYAN;
+}
+
+QLabel#StatusDot[status="error"] {
+    color: @RED;
 }
 
 QLabel#StatusText {
@@ -147,6 +194,50 @@ QPushButton#PrimaryButton:disabled {
     color: @MUTED;
 }
 
+QPushButton#SecondaryButton {
+    background-color: @SURFACE_ALT;
+    color: @TEXT_SOFT;
+    border: 1px solid @BORDER_STRONG;
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-weight: 600;
+}
+
+QPushButton#SecondaryButton:hover {
+    background-color: @SURFACE_HOVER;
+    border-color: @CYAN;
+    color: @TEXT;
+}
+
+QPushButton#DangerButton {
+    background-color: @RED_DARK;
+    color: @RED;
+    border: 1px solid @RED_BORDER;
+    border-radius: 8px;
+    padding: 8px 14px;
+    font-weight: 600;
+}
+
+QPushButton#DangerButton:hover {
+    background-color: @RED;
+    color: @ON_GREEN;
+}
+
+QPushButton#IconButton {
+    background-color: @SURFACE;
+    color: @TEXT_SOFT;
+    border: 1px solid @BORDER;
+    border-radius: 8px;
+    padding: 6px 10px;
+    font-weight: 600;
+}
+
+QPushButton#IconButton:hover {
+    background-color: @SURFACE_HOVER;
+    border-color: @BORDER_STRONG;
+    color: @TEXT;
+}
+
 /* ---------- Top bar ---------- */
 
 QFrame#TopBar {
@@ -168,18 +259,52 @@ QLabel#PageSubtitle {
 QLabel#StatusPill {
     background-color: @SURFACE;
     border: 1px solid @BORDER;
-    border-radius: 12px;
-    padding: 5px 12px;
+    border-radius: 13px;
+    padding: 6px 14px;
     color: @TEXT_SOFT;
     font-size: 9pt;
+    font-weight: 600;
+}
+
+QLabel#StatusPill[status="ready"] {
+    background-color: @GREEN_DARK;
+    border-color: @GREEN_BORDER;
+    color: @GREEN;
+}
+
+QLabel#StatusPill[status="busy"] {
+    background-color: @AMBER_DARK;
+    border-color: @AMBER;
+    color: @AMBER;
+}
+
+QLabel#StatusPill[status="listening"] {
+    background-color: @CYAN_DARK;
+    border-color: @CYAN;
+    color: @CYAN;
+}
+
+QLabel#StatusPill[status="error"] {
+    background-color: @RED_DARK;
+    border-color: @RED_BORDER;
+    color: @RED;
 }
 
 /* ---------- Welcome screen ---------- */
 
+QLabel#WelcomeEmblem {
+    background-color: @GREEN_DARK;
+    color: @GREEN;
+    border: 1px solid @GREEN_BORDER;
+    border-radius: 28px;
+    font-size: 22pt;
+    font-weight: 800;
+}
+
 QLabel#WelcomeTitle {
     color: @TEXT;
-    font-size: 24pt;
-    font-weight: 600;
+    font-size: 23pt;
+    font-weight: 700;
 }
 
 QLabel#WelcomeText {
@@ -191,7 +316,7 @@ QPushButton#SuggestionCard {
     background-color: @SURFACE;
     color: @TEXT_SOFT;
     border: 1px solid @BORDER;
-    border-radius: 10px;
+    border-radius: 12px;
     padding: 14px 16px;
     text-align: left;
 }
@@ -200,6 +325,24 @@ QPushButton#SuggestionCard:hover {
     background-color: @SURFACE_HOVER;
     border: 1px solid @CYAN;
     color: @TEXT;
+}
+
+QLabel#SuggestionTag {
+    color: @CYAN;
+    font-size: 8pt;
+    font-weight: 700;
+    letter-spacing: 0.6px;
+}
+
+QLabel#SuggestionTitle {
+    color: @TEXT;
+    font-size: 10.5pt;
+    font-weight: 600;
+}
+
+QLabel#SuggestionDesc {
+    color: @MUTED;
+    font-size: 9pt;
 }
 
 /* ---------- Messages ---------- */
@@ -211,19 +354,47 @@ QWidget#MessagesArea {
 QFrame#UserBubble {
     background-color: @GREEN_DARK;
     border: 1px solid @GREEN_BORDER;
-    border-radius: 12px;
+    border-radius: 14px;
 }
 
 QFrame#AssistantBubble {
     background-color: @SURFACE;
     border: 1px solid @BORDER;
-    border-radius: 12px;
+    border-radius: 14px;
+}
+
+QLabel#AvatarBadgeUser {
+    background-color: @GREEN;
+    color: @ON_GREEN;
+    border-radius: 14px;
+    font-size: 9pt;
+    font-weight: 800;
+}
+
+QLabel#AvatarBadgeAssistant {
+    background-color: @SURFACE_ALT;
+    color: @CYAN;
+    border: 1px solid @BORDER_STRONG;
+    border-radius: 14px;
+    font-size: 9pt;
+    font-weight: 800;
 }
 
 QLabel#SenderLabel {
-    color: @GREEN;
-    font-size: 8pt;
+    color: @CYAN;
+    font-size: 8.5pt;
     font-weight: 700;
+}
+
+QLabel#SenderLabelUser {
+    color: @GREEN;
+    font-size: 8.5pt;
+    font-weight: 700;
+}
+
+QLabel#MessageTime {
+    color: @MUTED;
+    font-size: 8pt;
 }
 
 QLabel#MessageText {
@@ -231,20 +402,107 @@ QLabel#MessageText {
     font-size: 10.5pt;
 }
 
-/* ---------- Composer ---------- */
+QPushButton#CopyButton {
+    background-color: transparent;
+    color: @MUTED;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    padding: 2px 8px;
+    font-size: 8pt;
+    font-weight: 600;
+}
 
-QFrame#Composer {
-    background-color: @SURFACE;
+QPushButton#CopyButton:hover {
+    background-color: @SURFACE_HOVER;
+    border-color: @BORDER_STRONG;
+    color: @TEXT;
+}
+
+/* ---------- Quick actions ---------- */
+
+QFrame#QuickActionsPanel {
+    background-color: @SIDEBAR;
     border: 1px solid @BORDER;
     border-radius: 12px;
 }
 
-QPushButton#MicButton {
-    background-color: @SURFACE_HOVER;
+QLabel#QuickActionsHeading {
     color: @TEXT_SOFT;
-    border: 1px solid @BORDER;
+    font-size: 8.5pt;
+    font-weight: 700;
+    letter-spacing: 0.9px;
+}
+
+QLabel#QuickActionsLabel {
+    color: @MUTED;
+    font-size: 8pt;
+    font-weight: 700;
+}
+
+QPushButton#QuickToggleButton {
+    background-color: transparent;
+    color: @TEXT_SOFT;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 8.5pt;
+    font-weight: 600;
+}
+
+QPushButton#QuickToggleButton:hover {
+    background-color: @SURFACE_HOVER;
+    color: @TEXT;
+}
+
+QPushButton#QuickActionButton {
+    background-color: @SURFACE_ALT;
+    color: @TEXT_SOFT;
+    border: 1px solid @BORDER_STRONG;
+    border-radius: 7px;
+    padding: 5px 11px;
+    font-size: 9pt;
+    min-height: 24px;
+}
+
+QPushButton#QuickActionButton:hover {
+    background-color: @GREEN_DARK;
+    color: @GREEN;
+    border-color: @GREEN_BORDER;
+}
+
+QPushButton#QuickManageButton {
+    background-color: @GREEN_DARK;
+    color: @GREEN;
+    border: 1px solid @GREEN_BORDER;
+    border-radius: 7px;
+    padding: 4px 12px;
+    font-size: 8.5pt;
+    font-weight: 600;
+}
+
+QPushButton#QuickManageButton:hover {
+    background-color: @GREEN_BORDER;
+    color: @TEXT;
+}
+
+/* ---------- Composer ---------- */
+
+QFrame#Composer {
+    background-color: @SURFACE;
+    border: 1px solid @BORDER_STRONG;
+    border-radius: 14px;
+}
+
+QFrame#Composer[focused="true"] {
+    border: 1px solid @CYAN;
+}
+
+QPushButton#MicButton {
+    background-color: @SURFACE_ALT;
+    color: @TEXT_SOFT;
+    border: 1px solid @BORDER_STRONG;
     border-radius: 8px;
-    padding: 10px 14px;
+    padding: 9px 14px;
     font-weight: 600;
 }
 
@@ -253,22 +511,142 @@ QPushButton#MicButton:hover {
     color: @TEXT;
 }
 
+QPushButton#MicButton[recording="true"] {
+    background-color: @RED_DARK;
+    border: 1px solid @RED;
+    color: @RED;
+}
+
 QPushButton#MicButton:disabled {
     background-color: @SURFACE_HOVER;
     color: @MUTED;
+    border-color: @BORDER;
 }
 
-QLineEdit#MessageInput {
+QPlainTextEdit#MessageInput {
     background-color: transparent;
     border: none;
     color: @TEXT;
-    padding: 10px 12px;
+    padding: 8px 10px;
     font-size: 10.5pt;
+    selection-background-color: @GREEN_BORDER;
 }
 
 QLabel#MutedText {
     color: @MUTED;
     font-size: 8.5pt;
+}
+
+/* ---------- Info cards (Tasks / Settings) ---------- */
+
+QFrame#InfoCard {
+    background-color: @SURFACE;
+    border: 1px solid @BORDER;
+    border-radius: 14px;
+}
+
+QLabel#InfoCardTitle {
+    color: @TEXT;
+    font-size: 12pt;
+    font-weight: 700;
+}
+
+QLabel#InfoCardSubtitle {
+    color: @TEXT_SOFT;
+    font-size: 9.5pt;
+}
+
+/* ---------- Menus & Dialogs ---------- */
+
+QMenu {
+    background-color: @SURFACE_ALT;
+    color: @TEXT;
+    border: 1px solid @BORDER_STRONG;
+    border-radius: 8px;
+    padding: 4px;
+}
+
+QMenu::item {
+    padding: 7px 18px;
+    border-radius: 5px;
+}
+
+QMenu::item:selected {
+    background-color: @SURFACE_HOVER;
+    color: @GREEN;
+}
+
+QDialog, QMessageBox {
+    background-color: @SIDEBAR;
+    color: @TEXT;
+}
+
+QDialog QLabel, QMessageBox QLabel {
+    color: @TEXT_SOFT;
+}
+
+QLabel#DialogHeading {
+    color: @TEXT;
+    font-size: 16pt;
+    font-weight: 700;
+}
+
+QLabel#DialogDescription {
+    color: @MUTED;
+    font-size: 9.5pt;
+}
+
+QDialog QLineEdit,
+QDialog QComboBox,
+QDialog QPlainTextEdit,
+QDialog QListWidget {
+    background-color: @SURFACE;
+    color: @TEXT;
+    border: 1px solid @BORDER_STRONG;
+    border-radius: 8px;
+    padding: 8px;
+    selection-background-color: @GREEN_BORDER;
+}
+
+QDialog QLineEdit:focus,
+QDialog QComboBox:focus,
+QDialog QPlainTextEdit:focus {
+    border: 1px solid @CYAN;
+}
+
+QComboBox QAbstractItemView {
+    background-color: @SURFACE;
+    color: @TEXT;
+    border: 1px solid @BORDER_STRONG;
+    selection-background-color: @GREEN_DARK;
+    selection-color: @GREEN;
+}
+
+QDialog QListWidget::item {
+    padding: 10px 12px;
+    border-radius: 6px;
+}
+
+QDialog QListWidget::item:hover {
+    background-color: @SURFACE_HOVER;
+}
+
+QDialog QListWidget::item:selected {
+    background-color: @GREEN_DARK;
+    color: @GREEN;
+}
+
+QDialog QPushButton, QMessageBox QPushButton {
+    background-color: @SURFACE_ALT;
+    color: @TEXT;
+    border: 1px solid @BORDER_STRONG;
+    border-radius: 8px;
+    padding: 8px 16px;
+    font-weight: 600;
+}
+
+QDialog QPushButton:hover, QMessageBox QPushButton:hover {
+    border-color: @CYAN;
 }
 
 /* ---------- Scrolling ---------- */
@@ -281,13 +659,13 @@ QScrollArea {
 QScrollBar:vertical {
     background: transparent;
     width: 8px;
-    margin: 0;
+    margin: 2px 0;
 }
 
 QScrollBar::handle:vertical {
-    background: @BORDER;
+    background: @BORDER_STRONG;
     border-radius: 4px;
-    min-height: 25px;
+    min-height: 28px;
 }
 
 QScrollBar::handle:vertical:hover {
