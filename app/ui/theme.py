@@ -406,20 +406,21 @@ QPushButton#CopyButton:hover {
 QFrame#QuickActionsPanel {
     background-color: @SIDEBAR;
     border: 1px solid @BORDER;
-    border-radius: 12px;
+    border-radius: 14px;
 }
 
 QLabel#QuickActionsHeading {
-    color: @TEXT_SOFT;
+    color: @TEXT;
     font-size: 8.5pt;
     font-weight: 700;
-    letter-spacing: 0.9px;
+    letter-spacing: 1px;
 }
 
 QLabel#QuickActionsLabel {
-    color: @MUTED;
+    color: @TEXT_SOFT;
     font-size: 8pt;
     font-weight: 700;
+    letter-spacing: 0.5px;
 }
 
 QPushButton#QuickToggleButton {
@@ -439,28 +440,30 @@ QPushButton#QuickToggleButton:hover {
 
 QPushButton#QuickActionButton {
     background-color: @SURFACE_ALT;
-    color: @TEXT_SOFT;
+    color: @TEXT;
     border: 1px solid @BORDER_STRONG;
-    border-radius: 7px;
-    padding: 5px 11px;
+    border-radius: 9px;
+    padding: 7px 13px;
     font-size: 9pt;
-    min-height: 24px;
+    font-weight: 600;
+    min-height: 30px;
 }
 
 QPushButton#QuickActionButton:hover {
     background-color: @GREEN_DARK;
     color: @GREEN;
-    border-color: @GREEN_BORDER;
+    border: 1px solid @GREEN_BORDER;
 }
 
 QPushButton#QuickManageButton {
     background-color: @GREEN_DARK;
     color: @GREEN;
     border: 1px solid @GREEN_BORDER;
-    border-radius: 7px;
-    padding: 4px 12px;
+    border-radius: 8px;
+    padding: 6px 13px;
     font-size: 8.5pt;
     font-weight: 600;
+    min-height: 28px;
 }
 
 QPushButton#QuickManageButton:hover {

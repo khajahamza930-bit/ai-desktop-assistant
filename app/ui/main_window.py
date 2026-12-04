@@ -333,11 +333,11 @@ class MainWindow(QMainWindow):
         panel.setObjectName("QuickActionsPanel")
 
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(14, 9, 14, 10)
-        layout.setSpacing(8)
+        layout.setContentsMargins(16, 11, 16, 12)
+        layout.setSpacing(10)
 
         heading_row = QHBoxLayout()
-        heading_row.setSpacing(8)
+        heading_row.setSpacing(10)
 
         heading = QLabel("QUICK ACTIONS")
         heading.setObjectName("QuickActionsHeading")
@@ -361,19 +361,19 @@ class MainWindow(QMainWindow):
 
         self.quick_actions_body = QWidget()
         body_layout = QVBoxLayout(self.quick_actions_body)
-        body_layout.setContentsMargins(0, 2, 0, 0)
-        body_layout.setSpacing(7)
+        body_layout.setContentsMargins(0, 4, 0, 0)
+        body_layout.setSpacing(9)
 
         app_row = QHBoxLayout()
-        app_row.setSpacing(7)
+        app_row.setSpacing(10)
 
         app_label = QLabel("APPS")
         app_label.setObjectName("QuickActionsLabel")
-        app_label.setFixedWidth(84)
+        app_label.setFixedWidth(92)
         app_row.addWidget(app_label)
 
         app_flow_host = QWidget()
-        app_flow = FlowLayout(app_flow_host, margin=0, h_spacing=7, v_spacing=6)
+        app_flow = FlowLayout(app_flow_host, margin=0, h_spacing=8, v_spacing=8)
         applications = [
             ("Notepad", "notepad"),
             ("Calculator", "calculator"),
@@ -391,15 +391,15 @@ class MainWindow(QMainWindow):
         body_layout.addLayout(app_row)
 
         ai_row = QHBoxLayout()
-        ai_row.setSpacing(7)
+        ai_row.setSpacing(10)
 
         ai_label = QLabel("AI TOOLS")
         ai_label.setObjectName("QuickActionsLabel")
-        ai_label.setFixedWidth(84)
+        ai_label.setFixedWidth(92)
         ai_row.addWidget(ai_label)
 
         ai_flow_host = QWidget()
-        ai_flow = FlowLayout(ai_flow_host, margin=0, h_spacing=7, v_spacing=6)
+        ai_flow = FlowLayout(ai_flow_host, margin=0, h_spacing=8, v_spacing=8)
         ai_actions = [
             (
                 "Explain",
@@ -429,16 +429,16 @@ class MainWindow(QMainWindow):
         body_layout.addLayout(ai_row)
 
         custom_row = QHBoxLayout()
-        custom_row.setSpacing(7)
+        custom_row.setSpacing(10)
 
         custom_label = QLabel("MY SHORTCUTS")
         custom_label.setObjectName("QuickActionsLabel")
-        custom_label.setFixedWidth(84)
+        custom_label.setFixedWidth(92)
         custom_row.addWidget(custom_label, 0, Qt.AlignmentFlag.AlignTop)
 
         self.custom_shortcuts_host = QWidget()
         self.custom_shortcuts_layout = FlowLayout(
-            self.custom_shortcuts_host, margin=0, h_spacing=7, v_spacing=6
+            self.custom_shortcuts_host, margin=0, h_spacing=8, v_spacing=8
         )
         custom_row.addWidget(self.custom_shortcuts_host, 1)
         body_layout.addLayout(custom_row)
