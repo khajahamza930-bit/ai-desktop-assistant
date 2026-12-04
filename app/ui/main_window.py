@@ -256,6 +256,7 @@ class MainWindow(QMainWindow):
 
         self.connection_status = QLabel("AI engine: ready")
         self.connection_status.setObjectName("StatusPill")
+        self.connection_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         layout.addLayout(title_box)
         layout.addStretch()
@@ -291,22 +292,25 @@ class MainWindow(QMainWindow):
         self.composer = QFrame()
         self.composer.setObjectName("Composer")
         composer_layout = QHBoxLayout(self.composer)
-        composer_layout.setContentsMargins(10, 6, 8, 6)
-        composer_layout.setSpacing(8)
+        composer_layout.setContentsMargins(12, 9, 12, 9)
+        composer_layout.setSpacing(10)
         composer_layout.setAlignment(Qt.AlignmentFlag.AlignBottom)
 
         self.message_input = ChatInput()
+        self.message_input.setMinimumHeight(44)
         self.message_input.setPlaceholderText(
             "Ask something, run a command, or Shift+Enter for a new line..."
         )
 
         self.mic_button = QPushButton("Mic")
         self.mic_button.setObjectName("MicButton")
+        self.mic_button.setMinimumHeight(42)
         self.mic_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.mic_button.setToolTip("Start voice input")
 
         self.send_button = QPushButton("Send  \u21B5")
         self.send_button.setObjectName("PrimaryButton")
+        self.send_button.setMinimumHeight(42)
         self.send_button.setCursor(Qt.CursorShape.PointingHandCursor)
 
         composer_layout.addWidget(self.message_input, 1)

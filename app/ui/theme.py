@@ -66,18 +66,21 @@ QPushButton#NavButton {
     background-color: transparent;
     color: @TEXT_SOFT;
     text-align: left;
-    padding: 10px 14px;
+    padding: 11px 15px;
     border: 1px solid transparent;
-    border-radius: 8px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 500;
 }
 
 QPushButton#NavButton:hover {
     background-color: @SURFACE_HOVER;
     color: @TEXT;
+    border: 1px solid @BORDER;
 }
 
 QPushButton#NavButton:checked {
-    background-color: @GREEN_DARK;
+    background-color: @SURFACE_ALT;
     border: 1px solid @GREEN_BORDER;
     color: @GREEN;
     font-weight: 600;
@@ -87,9 +90,10 @@ QLineEdit#HistorySearch {
     background-color: @SURFACE;
     color: @TEXT;
     border: 1px solid @BORDER;
-    border-radius: 8px;
-    padding: 7px 10px;
+    border-radius: 9px;
+    padding: 9px 11px;
     font-size: 9pt;
+    selection-background-color: @GREEN_DARK;
 }
 
 QLineEdit#HistorySearch:focus {
@@ -105,10 +109,10 @@ QListWidget#HistoryList {
 
 QListWidget#HistoryList::item {
     color: @TEXT_SOFT;
-    padding: 9px 10px;
+    padding: 10px 11px;
     border: 1px solid transparent;
-    border-radius: 7px;
-    margin: 2px 0;
+    border-radius: 8px;
+    margin: 3px 0;
 }
 
 QListWidget#HistoryList::item:hover {
@@ -117,7 +121,7 @@ QListWidget#HistoryList::item:hover {
 }
 
 QListWidget#HistoryList::item:selected {
-    background-color: @SURFACE_ALT;
+    background-color: @GREEN_DARK;
     border: 1px solid @GREEN_BORDER;
     color: @GREEN;
     font-weight: 600;
@@ -157,8 +161,10 @@ QPushButton#PrimaryButton {
     background-color: @GREEN;
     color: @ON_GREEN;
     border: none;
-    border-radius: 8px;
-    padding: 10px 18px;
+    border-radius: 10px;
+    min-width: 88px;
+    min-height: 42px;
+    padding: 10px 20px;
     font-weight: 700;
 }
 
@@ -236,10 +242,10 @@ QLabel#PageSubtitle {
 QLabel#StatusPill {
     background-color: @SURFACE;
     border: 1px solid @BORDER;
-    border-radius: 13px;
-    padding: 6px 14px;
+    border-radius: 11px;
+    padding: 5px 10px;
     color: @TEXT_SOFT;
-    font-size: 9pt;
+    font-size: 8.5pt;
     font-weight: 600;
 }
 
@@ -467,19 +473,22 @@ QPushButton#QuickManageButton:hover {
 QFrame#Composer {
     background-color: @SURFACE;
     border: 1px solid @BORDER_STRONG;
-    border-radius: 14px;
+    border-radius: 16px;
 }
 
 QFrame#Composer[focused="true"] {
-    border: 1px solid @CYAN;
+    background-color: @SURFACE_ALT;
+    border: 1px solid @GREEN_BORDER;
 }
 
 QPushButton#MicButton {
     background-color: @SURFACE_ALT;
     color: @TEXT_SOFT;
     border: 1px solid @BORDER_STRONG;
-    border-radius: 8px;
-    padding: 9px 14px;
+    border-radius: 10px;
+    min-width: 64px;
+    min-height: 42px;
+    padding: 9px 15px;
     font-weight: 600;
 }
 
