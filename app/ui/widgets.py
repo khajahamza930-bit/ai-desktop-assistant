@@ -15,6 +15,9 @@ from PySide6.QtWidgets import (
 )
 
 
+from PySide6.QtWidgets import QTextBrowser
+
+
 class FlowLayout(QLayout):
     """Layout that wraps child widgets across rows when horizontal space runs out."""
 
@@ -230,15 +233,58 @@ class MessageRow(QWidget):
 
         bubble_layout.addLayout(header)
 
-        message = QLabel(text)
-        message.setObjectName("MessageText")
-        message.setWordWrap(True)
-        message.setTextFormat(
-            Qt.TextFormat.PlainText
-            if is_user
-            else Qt.TextFormat.MarkdownText
-        )
-        message.setOpenExternalLinks(True)
+        if is_user:
+            message = QLabel(text)
+            message.setTextFormat(Qt.TextFormat.PlainText)
+            message.setWordWrap(True)
+            message.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse
+            )
+        else:
+            message = QTextBrowser()
+            message.setMarkdown(text)
+            message.setReadOnly(True)
+            message.setOpenExternalLinks(True)
+            message.setFrameShape(QFrame.Shape.NoFrame)
+            message.setObjectName("MessageText")
+            message.setMinimumHeight(42)
+            message.setMaximumHeight(520)
+            message.setSizePolicy(
+                QSizePolicy.Policy.Expanding,
+                QSizePolicy.Policy.Minimum,
+            )
+            message.setHorizontalScrollBarPolicy(
+                Qt.ScrollBarPolicy.ScrollBarAsNeeded
+            )
+            message.setVerticalScrollBarPolicy(
+                Qt.ScrollBarPolicy.ScrollBarAsNeeded
+            )
+            message.document().setDocumentMargin(0)
+            message.document().setDefaultStyleSheet("""
+                body {
+                    color: #DCE8E5;
+                }
+                pre {
+                    background-color: #101A1A;
+                    border: 1px solid #29413D;
+                    padding: 9px;
+                }
+                code {
+                    font-family: Consolas, monospace;
+                    color: #76E6C2;
+                }
+                a {
+                    color: #65DCC0;
+                }
+            """)
+            message.setStyleSheet(
+                "QTextBrowser#MessageText {"
+                " background: transparent;"
+                " border: none;"
+                " padding: 0px;"
+                "}"
+            )
+
         message.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
             | Qt.TextInteractionFlag.LinksAccessibleByMouse
