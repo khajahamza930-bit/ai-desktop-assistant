@@ -9,8 +9,8 @@ class CommandService:
             "aliases": (
                 "google chrome",
                 "chrome",
-                "गूगल क्रोम",
-                "क्रोम",
+                "\u0917\u0942\u0917\u0932 \u0915\u094d\u0930\u094b\u092e",
+                "\u0915\u094d\u0930\u094b\u092e",
             ),
         },
         "vscode": {
@@ -20,14 +20,14 @@ class CommandService:
                 "vs code",
                 "vscode",
                 "code editor",
-                "वी एस कोड",
+                "\u0935\u0940 \u090f\u0938 \u0915\u094b\u0921",
             ),
         },
         "notepad": {
             "name": "Notepad",
             "aliases": (
                 "notepad",
-                "नोटपैड",
+                "\u0928\u094b\u091f\u092a\u0948\u0921",
             ),
         },
         "calculator": {
@@ -35,7 +35,7 @@ class CommandService:
             "aliases": (
                 "calculator",
                 "calc",
-                "कैलकुलेटर",
+                "\u0915\u0948\u0932\u0915\u0941\u0932\u0947\u091f\u0930",
             ),
         },
         "explorer": {
@@ -43,24 +43,32 @@ class CommandService:
             "aliases": (
                 "file explorer",
                 "explorer",
-                "फाइल एक्सप्लोरर",
+                "\u092b\u093e\u0907\u0932 \u090f\u0915\u094d\u0938\u092a\u094d\u0932\u094b\u0930\u0930",
             ),
         },
     }
 
     ACTIONS = {
         "open", "launch", "start", "run",
-        "खोलो", "खोल", "खोलिए", "खोलना",
-        "खोलदो", "चलाओ", "चालू", "शुरू",
+        "\u0916\u094b\u0932\u094b", "\u0916\u094b\u0932",
+        "\u0916\u094b\u0932\u093f\u090f", "\u0916\u094b\u0932\u0928\u093e",
+        "\u0916\u094b\u0932\u0926\u094b", "\u091a\u0932\u093e\u0913",
+        "\u091a\u093e\u0932\u0942", "\u0936\u0941\u0930\u0942",
         "kholo", "khol", "kholiye", "kholna",
-        "kholdo", "khol", "chalao", "chalu",
-        "shuru",
+        "kholdo", "chalao", "chalu", "shuru",
+    }
+
+    FILLER_WORDS = {
+        "please", "kindly", "can", "could", "would",
+        "you", "for", "me", "the", "my",
+        "\u0915\u0943\u092a\u092f\u093e",
+        "\u091c\u0930\u093e",
     }
 
     def _normalize(self, text):
         text = text.strip().lower()
         text = re.sub(
-            r"^(jarvis|जार्विस)\s*[,;:!?-]*\s*",
+            r"^(jarvis|\u091c\u093e\u0930\u094d\u0935\u093f\u0938)\s*[,;:!?-]*\s*",
             "",
             text,
         )
@@ -77,53 +85,50 @@ class CommandService:
         if not isinstance(text, str) or not text.strip():
             return None
 
-        normalized = self._normalize(text)
-
-        if not normalized:
-            return None
-
-        tokens = normalized.split()
-
-        polite_prefixes = (
-            ("please",),
-            ("can", "you"),
-            ("could", "you"),
-            ("would", "you"),
-            ("\u0915\u0943\u092a\u092f\u093e",),
-        )
-
-        for prefix in polite_prefixes:
-            if tuple(tokens[:len(prefix)]) == prefix:
-                tokens = tokens[len(prefix):]
-                break
+        tokens = self._normalize(text).split()
 
         if not tokens:
             return None
 
+        matches = []
+
         for app_id, details in self.APPLICATIONS.items():
             for alias in details["aliases"]:
-                alias_tokens = alias.lower().split()
+                alias_tokens = self._normalize(alias).split()
+                size = len(alias_tokens)
 
-                command_first = [
-                    [action, *alias_tokens] for action in self.ACTIONS
-                ]
+                for start in range(len(tokens) - size + 1):
+                    if tokens[start:start + size] == alias_tokens:
+                        matches.append((size, app_id, start, start + size))
 
-                command_last = [
-                    [*alias_tokens, action] for action in self.ACTIONS
-                ]
+        if not matches:
+            return None
 
-                if any(tokens == pattern for pattern in command_first):
-                    return {
-                        "intent": "open_application",
-                        "application": app_id,
-                        "display_name": details["name"],
-                    }
+        longest = max(match[0] for match in matches)
+        matches = [match for match in matches if match[0] == longest]
 
-                if any(tokens == pattern for pattern in command_last):
-                    return {
-                        "intent": "open_application",
-                        "application": app_id,
-                        "display_name": details["name"],
-                    }
+        if len(matches) != 1:
+            return None
 
-        return None
+        _, app_id, start, end = matches[0]
+
+        remaining = tokens[:start] + tokens[end:]
+
+        action_words = [
+            token for token in remaining if token in self.ACTIONS
+        ]
+
+        if len(action_words) != 1:
+            return None
+
+        for token in remaining:
+            if token not in self.ACTIONS and token not in self.FILLER_WORDS:
+                return None
+
+        details = self.APPLICATIONS[app_id]
+
+        return {
+            "intent": "open_application",
+            "application": app_id,
+            "display_name": details["name"],
+        }

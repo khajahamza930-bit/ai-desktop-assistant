@@ -750,6 +750,21 @@ class MainWindow(QMainWindow):
         if self.ai_worker is not None or self.voice_worker is not None:
             return
 
+        command = self.command_service.parse(text)
+
+        if command is not None:
+            result = self.application_service.launch(
+                command["application"]
+            )
+            self.connection_status.setText(
+                "Command: " + result["message"]
+            )
+
+            if result["success"]:
+                self.message_input.clear()
+
+            return
+
         try:
             self.chat_storage.add_message(
                 self.current_conversation_id,
