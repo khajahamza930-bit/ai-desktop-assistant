@@ -975,13 +975,42 @@ class MainWindow(QMainWindow):
         self._insert_widget(row)
 
     def _set_busy_controls(self, busy):
-        self.send_button.setEnabled(not busy)
+        self.send_button.setText(
+            "Stop" if self.ai_worker is not None else "Send  ↵"
+        )
+        self.send_button.setEnabled(
+            self.ai_worker is not None or not busy
+        )
+        self.send_button.setToolTip(
+            "Stop generating response"
+            if self.ai_worker is not None
+            else "Send message"
+        )
         self.mic_button.setEnabled(not busy)
         self.message_input.setEnabled(not busy)
         self.new_chat_button.setEnabled(not busy)
         self.history_list.setEnabled(not busy)
 
+    def _stop_ai_generation(self):
+        if self.ai_worker is None:
+            return
+
+        if self.ai_worker.isRunning():
+            self.ai_worker.cancel()
+            self.send_button.setText("Stopping...")
+            self.send_button.setEnabled(False)
+            self._set_status(
+                "AI response: stopping...",
+                state="busy",
+                sidebar_text="Stopping response",
+            )
+
+
     def _send_message(self):
+        if self.ai_worker is not None:
+            self._stop_ai_generation()
+            return
+
         text = self.message_input.text().strip()
 
         if not text:
@@ -1044,10 +1073,20 @@ class MainWindow(QMainWindow):
             parent=self,
         )
 
+        self._set_busy_controls(True)
         self.ai_worker.response_ready.connect(self._handle_ai_response)
+        self.ai_worker.cancelled.connect(self._handle_ai_cancelled)
         self.ai_worker.error_occurred.connect(self._handle_ai_error)
         self.ai_worker.finished.connect(self._on_worker_finished)
         self.ai_worker.start()
+
+    def _handle_ai_cancelled(self):
+        self._remove_thinking_indicator()
+        self._set_status(
+            "AI response stopped",
+            state="ready",
+            sidebar_text="Response stopped",
+        )
 
     def _handle_ai_response(self, reply):
         self._remove_thinking_indicator()

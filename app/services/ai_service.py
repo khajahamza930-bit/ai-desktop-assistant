@@ -9,7 +9,7 @@ class AIService:
         self.client = Groq(api_key=GROQ_API_KEY)
         self.model = GROQ_MODEL
 
-    def generate_reply(self, message, history=None):
+    def generate_reply(self, message, history=None, cancellation_event=None):
         if not isinstance(message, str) or not message.strip():
             raise ValueError("Message cannot be empty.")
 
@@ -46,15 +46,38 @@ class AIService:
             "content": message.strip(),
         })
 
-        response = self.client.chat.completions.create(
+        if cancellation_event is not None and cancellation_event.is_set():
+            return None
+
+        stream = self.client.chat.completions.create(
             model=self.model,
             messages=messages,
             max_completion_tokens=1024,
+            stream=True,
         )
 
-        reply = response.choices[0].message.content
+        parts = []
 
-        if not reply or not reply.strip():
+        try:
+            for chunk in stream:
+                if cancellation_event is not None and cancellation_event.is_set():
+                    break
+
+                if not chunk.choices:
+                    continue
+
+                content = chunk.choices[0].delta.content
+                if content:
+                    parts.append(content)
+        finally:
+            stream.close()
+
+        if cancellation_event is not None and cancellation_event.is_set():
+            return None
+
+        reply = "".join(parts)
+
+        if not reply.strip():
             raise RuntimeError("Groq returned an empty response.")
 
         return reply.strip()
