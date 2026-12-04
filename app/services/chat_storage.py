@@ -143,6 +143,37 @@ class ChatStorage:
 
         return [dict(row) for row in rows]
 
+    def replace_last_assistant_message(self, conversation_id, content):
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("Message content cannot be empty.")
+
+        content = content.strip()
+        timestamp = self._timestamp()
+
+        with self._connection() as connection:
+            row = connection.execute("""
+                SELECT id
+                FROM messages
+                WHERE conversation_id = ? AND role = 'assistant'
+                ORDER BY id DESC
+                LIMIT 1
+            """, (conversation_id,)).fetchone()
+
+            if row is None:
+                raise ValueError("Assistant message not found.")
+
+            connection.execute("""
+                UPDATE messages
+                SET content = ?, created_at = ?
+                WHERE id = ?
+            """, (content, timestamp, row["id"]))
+
+            connection.execute("""
+                UPDATE conversations
+                SET updated_at = ?
+                WHERE id = ?
+            """, (timestamp, conversation_id))
+
     def rename_conversation(self, conversation_id, title):
         clean_title = " ".join(str(title).split())
         if not clean_title:

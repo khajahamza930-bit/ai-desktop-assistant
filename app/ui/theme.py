@@ -1,30 +1,7 @@
 import re
 
 # All colors live here. Change a color once and the whole app updates.
-COLORS = {
-    "BG": "#0b0f14",
-    "SIDEBAR": "#10161d",
-    "SURFACE": "#151c24",
-    "SURFACE_ALT": "#19222c",
-    "SURFACE_HOVER": "#1d2733",
-    "BORDER": "#25313e",
-    "BORDER_STRONG": "#334354",
-    "TEXT": "#eaf0f4",
-    "TEXT_SOFT": "#b4c0ca",
-    "MUTED": "#768594",
-    "GREEN": "#3ddc97",
-    "GREEN_HOVER": "#5be8ab",
-    "GREEN_DARK": "#0f2c22",
-    "GREEN_BORDER": "#1e6147",
-    "ON_GREEN": "#05140d",
-    "CYAN": "#22c7d6",
-    "CYAN_DARK": "#0f2930",
-    "AMBER": "#f5b041",
-    "AMBER_DARK": "#2e220f",
-    "RED": "#f06565",
-    "RED_DARK": "#331619",
-    "RED_BORDER": "#6e2930",
-}
+COLORS = {'BG': '#111318', 'SIDEBAR': '#171A21', 'SURFACE': '#1C2028', 'SURFACE_ALT': '#232833', 'SURFACE_HOVER': '#2A303B', 'BORDER': '#303744', 'BORDER_STRONG': '#414B5A', 'TEXT': '#E8EBF0', 'TEXT_SOFT': '#B8C0CC', 'MUTED': '#8993A2', 'GREEN': '#7CBAA2', 'GREEN_HOVER': '#91C9B0', 'GREEN_DARK': '#20352F', 'GREEN_BORDER': '#385B4E', 'ON_GREEN': '#101A16', 'CYAN': '#8AA9C8', 'CYAN_DARK': '#202D3B', 'AMBER': '#D6B17A', 'AMBER_DARK': '#382E20', 'RED': '#D78383', 'RED_DARK': '#382426', 'RED_BORDER': '#684047'}
 
 STYLE_TEMPLATE = """
 QWidget {

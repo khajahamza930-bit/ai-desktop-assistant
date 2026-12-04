@@ -78,6 +78,8 @@ class MainWindow(QMainWindow):
         self.nav_buttons = {}
         self.welcome = None
         self.thinking_bubble = None
+        self.latest_assistant_row = None
+        self.regenerating = False
         self.chat_history = []
         self.chat_storage = ChatStorage()
         self.current_conversation_id = None
@@ -264,7 +266,7 @@ class MainWindow(QMainWindow):
     def _build_chat_page(self):
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(32, 10, 32, 16)
+        layout.setContentsMargins(40, 12, 40, 18)
         layout.setSpacing(10)
 
         self.chat_scroll = QScrollArea()
@@ -277,8 +279,8 @@ class MainWindow(QMainWindow):
         self.messages_container = QWidget()
         self.messages_container.setObjectName("MessagesArea")
         self.messages_layout = QVBoxLayout(self.messages_container)
-        self.messages_layout.setContentsMargins(6, 16, 10, 16)
-        self.messages_layout.setSpacing(14)
+        self.messages_layout.setContentsMargins(8, 20, 12, 20)
+        self.messages_layout.setSpacing(18)
         self.messages_layout.addStretch()
 
         self.chat_scroll.setWidget(self.messages_container)
@@ -846,6 +848,8 @@ class MainWindow(QMainWindow):
 
     def _clear_messages_area(self):
         self._remove_thinking_indicator()
+        self.latest_assistant_row = None
+        self.regenerating = False
         self.welcome = None
 
         while self.messages_layout.count() > 1:
@@ -867,7 +871,7 @@ class MainWindow(QMainWindow):
             self._refresh_conversation_list()
             return
 
-        for item in messages:
+        for index, item in enumerate(messages):
             role = item["role"]
             content = item["content"]
 
@@ -876,10 +880,20 @@ class MainWindow(QMainWindow):
                 "text": content,
             })
 
+            can_regenerate = (
+                index == len(messages) - 1
+                and role == "assistant"
+                and index > 0
+                and messages[index - 1]["role"] == "user"
+            )
+
             self._add_message(
                 content,
                 role == "user",
                 timestamp=item.get("created_at"),
+                on_regenerate=(
+                    self._regenerate_response if can_regenerate else None
+                ),
             )
 
         self._refresh_conversation_list()
@@ -965,14 +979,22 @@ class MainWindow(QMainWindow):
         bar = self.chat_scroll.verticalScrollBar()
         bar.setValue(bar.maximum())
 
-    def _add_message(self, text, is_user, timestamp=None):
+    def _add_message(
+        self, text, is_user, timestamp=None, on_regenerate=None
+    ):
         row = MessageRow(
             text=text,
             is_user=is_user,
             app_name=APP_NAME,
             timestamp=timestamp,
+            on_regenerate=on_regenerate,
         )
         self._insert_widget(row)
+
+        if on_regenerate is not None:
+            self.latest_assistant_row = row
+
+        return row
 
     def _set_busy_controls(self, busy):
         self.send_button.setText(
@@ -1046,6 +1068,10 @@ class MainWindow(QMainWindow):
             self._set_status("Chat storage issue", state="error")
             return
 
+        if self.latest_assistant_row is not None:
+            self.latest_assistant_row.set_regenerate_enabled(False)
+            self.latest_assistant_row = None
+
         self._refresh_conversation_list()
         self._remove_welcome()
         self._add_message(text, True)
@@ -1080,6 +1106,58 @@ class MainWindow(QMainWindow):
         self.ai_worker.finished.connect(self._on_worker_finished)
         self.ai_worker.start()
 
+    def _regenerate_response(self):
+        if (
+            self.ai_worker is not None
+            or self.voice_worker is not None
+            or self._closing
+        ):
+            return
+
+        if len(self.chat_history) < 2:
+            return
+
+        previous_user = self.chat_history[-2]
+        previous_assistant = self.chat_history[-1]
+
+        if (
+            previous_user["role"] != "user"
+            or previous_assistant["role"] != "assistant"
+        ):
+            return
+
+        prompt = previous_user["text"]
+        history = [
+            dict(item) for item in self.chat_history[:-2]
+        ]
+
+        self.regenerating = True
+        self.ai_request_succeeded = False
+
+        if self.latest_assistant_row is not None:
+            self.latest_assistant_row.set_regenerate_enabled(False)
+
+        self._set_status(
+            "AI engine: regenerating...",
+            state="busy",
+            sidebar_text="Generating a new reply",
+        )
+        self._set_busy_controls(True)
+        self._show_thinking_indicator()
+
+        self.ai_worker = AIWorker(
+            prompt,
+            history=history,
+            parent=self,
+        )
+
+        self._set_busy_controls(True)
+        self.ai_worker.response_ready.connect(self._handle_ai_response)
+        self.ai_worker.cancelled.connect(self._handle_ai_cancelled)
+        self.ai_worker.error_occurred.connect(self._handle_ai_error)
+        self.ai_worker.finished.connect(self._on_worker_finished)
+        self.ai_worker.start()
+
     def _handle_ai_cancelled(self):
         self._remove_thinking_indicator()
         self._set_status(
@@ -1090,20 +1168,51 @@ class MainWindow(QMainWindow):
 
     def _handle_ai_response(self, reply):
         self._remove_thinking_indicator()
-        self._add_message(reply, False)
-        self.chat_history.append({
-            "role": "assistant",
-            "text": reply,
-        })
 
-        try:
-            self.chat_storage.add_message(
-                self.current_conversation_id,
-                "assistant",
+        if self.regenerating:
+            try:
+                self.chat_storage.replace_last_assistant_message(
+                    self.current_conversation_id,
+                    reply,
+                )
+            except Exception as error:
+                print("JARVIS storage error:", error)
+
+            if self.chat_history and self.chat_history[-1]["role"] == "assistant":
+                self.chat_history[-1]["text"] = reply
+
+            if self.latest_assistant_row is not None:
+                self.messages_layout.removeWidget(
+                    self.latest_assistant_row
+                )
+                self.latest_assistant_row.deleteLater()
+
+            self.latest_assistant_row = None
+            self._add_message(
                 reply,
+                False,
+                on_regenerate=self._regenerate_response,
             )
-        except Exception as error:
-            print("JARVIS storage error:", error)
+            self.regenerating = False
+        else:
+            self._add_message(
+                reply,
+                False,
+                on_regenerate=self._regenerate_response,
+            )
+            self.chat_history.append({
+                "role": "assistant",
+                "text": reply,
+            })
+
+            try:
+                self.chat_storage.add_message(
+                    self.current_conversation_id,
+                    "assistant",
+                    reply,
+                )
+            except Exception as error:
+                print("JARVIS storage error:", error)
 
         self._refresh_conversation_list()
         self.ai_request_succeeded = True
@@ -1131,6 +1240,11 @@ class MainWindow(QMainWindow):
 
     def _on_worker_finished(self):
         self._remove_thinking_indicator()
+
+        if self.regenerating and not self.ai_request_succeeded:
+            self.regenerating = False
+            if self.latest_assistant_row is not None:
+                self.latest_assistant_row.set_regenerate_enabled(True)
 
         if self.ai_worker is not None:
             self.ai_worker.deleteLater()
