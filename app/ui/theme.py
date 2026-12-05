@@ -1,30 +1,7 @@
 import re
 
 # All colors live here. Change a color once and the whole app updates.
-COLORS = {
-    "BG": "#0b0f14",
-    "SIDEBAR": "#10161d",
-    "SURFACE": "#151c24",
-    "SURFACE_ALT": "#19222c",
-    "SURFACE_HOVER": "#1d2733",
-    "BORDER": "#25313e",
-    "BORDER_STRONG": "#334354",
-    "TEXT": "#eaf0f4",
-    "TEXT_SOFT": "#b4c0ca",
-    "MUTED": "#768594",
-    "GREEN": "#3ddc97",
-    "GREEN_HOVER": "#5be8ab",
-    "GREEN_DARK": "#0f2c22",
-    "GREEN_BORDER": "#1e6147",
-    "ON_GREEN": "#05140d",
-    "CYAN": "#22c7d6",
-    "CYAN_DARK": "#0f2930",
-    "AMBER": "#f5b041",
-    "AMBER_DARK": "#2e220f",
-    "RED": "#f06565",
-    "RED_DARK": "#331619",
-    "RED_BORDER": "#6e2930",
-}
+COLORS = {'BG': '#111318', 'SIDEBAR': '#171A21', 'SURFACE': '#1C2028', 'SURFACE_ALT': '#232833', 'SURFACE_HOVER': '#2A303B', 'BORDER': '#303744', 'BORDER_STRONG': '#414B5A', 'TEXT': '#E8EBF0', 'TEXT_SOFT': '#B8C0CC', 'MUTED': '#8993A2', 'GREEN': '#7CBAA2', 'GREEN_HOVER': '#91C9B0', 'GREEN_DARK': '#20352F', 'GREEN_BORDER': '#385B4E', 'ON_GREEN': '#101A16', 'CYAN': '#8AA9C8', 'CYAN_DARK': '#202D3B', 'AMBER': '#D6B17A', 'AMBER_DARK': '#382E20', 'RED': '#D78383', 'RED_DARK': '#382426', 'RED_BORDER': '#684047'}
 
 STYLE_TEMPLATE = """
 QWidget {
@@ -89,18 +66,21 @@ QPushButton#NavButton {
     background-color: transparent;
     color: @TEXT_SOFT;
     text-align: left;
-    padding: 10px 14px;
+    padding: 11px 15px;
     border: 1px solid transparent;
-    border-radius: 8px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 500;
 }
 
 QPushButton#NavButton:hover {
     background-color: @SURFACE_HOVER;
     color: @TEXT;
+    border: 1px solid @BORDER;
 }
 
 QPushButton#NavButton:checked {
-    background-color: @GREEN_DARK;
+    background-color: @SURFACE_ALT;
     border: 1px solid @GREEN_BORDER;
     color: @GREEN;
     font-weight: 600;
@@ -110,9 +90,10 @@ QLineEdit#HistorySearch {
     background-color: @SURFACE;
     color: @TEXT;
     border: 1px solid @BORDER;
-    border-radius: 8px;
-    padding: 7px 10px;
+    border-radius: 9px;
+    padding: 9px 11px;
     font-size: 9pt;
+    selection-background-color: @GREEN_DARK;
 }
 
 QLineEdit#HistorySearch:focus {
@@ -128,10 +109,10 @@ QListWidget#HistoryList {
 
 QListWidget#HistoryList::item {
     color: @TEXT_SOFT;
-    padding: 9px 10px;
+    padding: 10px 11px;
     border: 1px solid transparent;
-    border-radius: 7px;
-    margin: 2px 0;
+    border-radius: 8px;
+    margin: 3px 0;
 }
 
 QListWidget#HistoryList::item:hover {
@@ -140,7 +121,7 @@ QListWidget#HistoryList::item:hover {
 }
 
 QListWidget#HistoryList::item:selected {
-    background-color: @SURFACE_ALT;
+    background-color: @GREEN_DARK;
     border: 1px solid @GREEN_BORDER;
     color: @GREEN;
     font-weight: 600;
@@ -180,8 +161,10 @@ QPushButton#PrimaryButton {
     background-color: @GREEN;
     color: @ON_GREEN;
     border: none;
-    border-radius: 8px;
-    padding: 10px 18px;
+    border-radius: 10px;
+    min-width: 88px;
+    min-height: 42px;
+    padding: 10px 20px;
     font-weight: 700;
 }
 
@@ -259,10 +242,10 @@ QLabel#PageSubtitle {
 QLabel#StatusPill {
     background-color: @SURFACE;
     border: 1px solid @BORDER;
-    border-radius: 13px;
-    padding: 6px 14px;
+    border-radius: 11px;
+    padding: 5px 10px;
     color: @TEXT_SOFT;
-    font-size: 9pt;
+    font-size: 8.5pt;
     font-weight: 600;
 }
 
@@ -423,20 +406,21 @@ QPushButton#CopyButton:hover {
 QFrame#QuickActionsPanel {
     background-color: @SIDEBAR;
     border: 1px solid @BORDER;
-    border-radius: 12px;
+    border-radius: 14px;
 }
 
 QLabel#QuickActionsHeading {
-    color: @TEXT_SOFT;
+    color: @TEXT;
     font-size: 8.5pt;
     font-weight: 700;
-    letter-spacing: 0.9px;
+    letter-spacing: 1px;
 }
 
 QLabel#QuickActionsLabel {
-    color: @MUTED;
+    color: @TEXT_SOFT;
     font-size: 8pt;
     font-weight: 700;
+    letter-spacing: 0.5px;
 }
 
 QPushButton#QuickToggleButton {
@@ -456,28 +440,30 @@ QPushButton#QuickToggleButton:hover {
 
 QPushButton#QuickActionButton {
     background-color: @SURFACE_ALT;
-    color: @TEXT_SOFT;
+    color: @TEXT;
     border: 1px solid @BORDER_STRONG;
-    border-radius: 7px;
-    padding: 5px 11px;
+    border-radius: 9px;
+    padding: 7px 13px;
     font-size: 9pt;
-    min-height: 24px;
+    font-weight: 600;
+    min-height: 30px;
 }
 
 QPushButton#QuickActionButton:hover {
     background-color: @GREEN_DARK;
     color: @GREEN;
-    border-color: @GREEN_BORDER;
+    border: 1px solid @GREEN_BORDER;
 }
 
 QPushButton#QuickManageButton {
     background-color: @GREEN_DARK;
     color: @GREEN;
     border: 1px solid @GREEN_BORDER;
-    border-radius: 7px;
-    padding: 4px 12px;
+    border-radius: 8px;
+    padding: 6px 13px;
     font-size: 8.5pt;
     font-weight: 600;
+    min-height: 28px;
 }
 
 QPushButton#QuickManageButton:hover {
@@ -490,19 +476,22 @@ QPushButton#QuickManageButton:hover {
 QFrame#Composer {
     background-color: @SURFACE;
     border: 1px solid @BORDER_STRONG;
-    border-radius: 14px;
+    border-radius: 16px;
 }
 
 QFrame#Composer[focused="true"] {
-    border: 1px solid @CYAN;
+    background-color: @SURFACE_ALT;
+    border: 1px solid @GREEN_BORDER;
 }
 
 QPushButton#MicButton {
     background-color: @SURFACE_ALT;
     color: @TEXT_SOFT;
     border: 1px solid @BORDER_STRONG;
-    border-radius: 8px;
-    padding: 9px 14px;
+    border-radius: 10px;
+    min-width: 64px;
+    min-height: 42px;
+    padding: 9px 15px;
     font-weight: 600;
 }
 

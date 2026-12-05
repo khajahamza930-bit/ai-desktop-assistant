@@ -15,6 +15,9 @@ from PySide6.QtWidgets import (
 )
 
 
+from PySide6.QtWidgets import QTextBrowser
+
+
 class FlowLayout(QLayout):
     """Layout that wraps child widgets across rows when horizontal space runs out."""
 
@@ -181,32 +184,34 @@ class MessageRow(QWidget):
         app_name="JARVIS",
         timestamp=None,
         parent=None,
+        on_regenerate=None,
     ):
         super().__init__(parent)
         self._raw_text = text
+        self._regenerate_button = None
 
         row_layout = QHBoxLayout(self)
         row_layout.setContentsMargins(0, 0, 0, 0)
-        row_layout.setSpacing(10)
+        row_layout.setSpacing(12)
         row_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         avatar = QLabel("U" if is_user else app_name[0])
         avatar.setObjectName(
             "AvatarBadgeUser" if is_user else "AvatarBadgeAssistant"
         )
-        avatar.setFixedSize(28, 28)
+        avatar.setFixedSize(30, 30)
         avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         bubble = QFrame()
         bubble.setObjectName("UserBubble" if is_user else "AssistantBubble")
-        bubble.setMaximumWidth(660)
+        bubble.setMaximumWidth(760)
         bubble.setSizePolicy(
             QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum
         )
 
         bubble_layout = QVBoxLayout(bubble)
-        bubble_layout.setContentsMargins(16, 11, 16, 12)
-        bubble_layout.setSpacing(6)
+        bubble_layout.setContentsMargins(18, 13, 18, 14)
+        bubble_layout.setSpacing(8)
 
         header = QHBoxLayout()
         header.setSpacing(8)
@@ -228,17 +233,72 @@ class MessageRow(QWidget):
             self._copy_button.clicked.connect(self._copy_text)
             header.addWidget(self._copy_button)
 
+            if on_regenerate is not None:
+                self._regenerate_button = QPushButton("Regenerate")
+                self._regenerate_button.setObjectName("CopyButton")
+                self._regenerate_button.setCursor(
+                    Qt.CursorShape.PointingHandCursor
+                )
+                self._regenerate_button.setToolTip(
+                    "Generate a new answer to the same prompt"
+                )
+                self._regenerate_button.clicked.connect(on_regenerate)
+                header.addWidget(self._regenerate_button)
+
         bubble_layout.addLayout(header)
 
-        message = QLabel(text)
-        message.setObjectName("MessageText")
-        message.setWordWrap(True)
-        message.setTextFormat(
-            Qt.TextFormat.PlainText
-            if is_user
-            else Qt.TextFormat.MarkdownText
-        )
-        message.setOpenExternalLinks(True)
+        if is_user:
+            message = QLabel(text)
+            message.setTextFormat(Qt.TextFormat.PlainText)
+            message.setWordWrap(True)
+            message.setTextInteractionFlags(
+                Qt.TextInteractionFlag.TextSelectableByMouse
+            )
+        else:
+            message = QTextBrowser()
+            message.setMarkdown(text)
+            message.setReadOnly(True)
+            message.setOpenExternalLinks(True)
+            message.setFrameShape(QFrame.Shape.NoFrame)
+            message.setObjectName("MessageText")
+            message.setMinimumHeight(42)
+            message.setMaximumHeight(520)
+            message.setSizePolicy(
+                QSizePolicy.Policy.Expanding,
+                QSizePolicy.Policy.Minimum,
+            )
+            message.setHorizontalScrollBarPolicy(
+                Qt.ScrollBarPolicy.ScrollBarAsNeeded
+            )
+            message.setVerticalScrollBarPolicy(
+                Qt.ScrollBarPolicy.ScrollBarAsNeeded
+            )
+            message.document().setDocumentMargin(0)
+            message.document().setDefaultStyleSheet("""
+                body {
+                    color: #E8EBF0;
+                }
+                pre {
+                    background-color: #232833;
+                    border: 1px solid #303744;
+                    padding: 12px;
+                }
+                code {
+                    font-family: Consolas, monospace;
+                    color: #91C9B0;
+                }
+                a {
+                    color: #8AA9C8;
+                }
+            """)
+            message.setStyleSheet(
+                "QTextBrowser#MessageText {"
+                " background: transparent;"
+                " border: none;"
+                " padding: 0px;"
+                "}"
+            )
+
         message.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
             | Qt.TextInteractionFlag.LinksAccessibleByMouse
@@ -253,6 +313,10 @@ class MessageRow(QWidget):
             row_layout.addWidget(avatar, 0, Qt.AlignmentFlag.AlignTop)
             row_layout.addWidget(bubble)
             row_layout.addStretch()
+
+    def set_regenerate_enabled(self, enabled):
+        if self._regenerate_button is not None:
+            self._regenerate_button.setEnabled(enabled)
 
     def _copy_text(self):
         clipboard = QApplication.clipboard()

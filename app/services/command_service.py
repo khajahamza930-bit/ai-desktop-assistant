@@ -7,68 +7,96 @@ class CommandService:
         "chrome": {
             "name": "Google Chrome",
             "aliases": (
-                "google chrome",
-                "chrome",
-                "\u0917\u0942\u0917\u0932 \u0915\u094d\u0930\u094b\u092e",
-                "\u0915\u094d\u0930\u094b\u092e",
+                "google chrome", "chrome",
+                "गूगल क्रोम", "क्रोम",
             ),
         },
         "vscode": {
             "name": "Visual Studio Code",
             "aliases": (
-                "visual studio code",
-                "vs code",
-                "vscode",
-                "code editor",
-                "\u0935\u0940 \u090f\u0938 \u0915\u094b\u0921",
+                "visual studio code", "vs code", "vscode",
+                "code editor", "वी एस कोड",
             ),
         },
         "notepad": {
             "name": "Notepad",
-            "aliases": (
-                "notepad",
-                "\u0928\u094b\u091f\u092a\u0948\u0921",
-            ),
+            "aliases": ("notepad", "नोटपैड"),
         },
         "calculator": {
             "name": "Calculator",
-            "aliases": (
-                "calculator",
-                "calc",
-                "\u0915\u0948\u0932\u0915\u0941\u0932\u0947\u091f\u0930",
-            ),
+            "aliases": ("calculator", "calc", "कैलकुलेटर"),
         },
         "explorer": {
             "name": "File Explorer",
             "aliases": (
-                "file explorer",
-                "explorer",
-                "\u092b\u093e\u0907\u0932 \u090f\u0915\u094d\u0938\u092a\u094d\u0932\u094b\u0930\u0930",
+                "file explorer", "explorer",
+                "फाइल एक्सप्लोरर",
             ),
         },
     }
 
+    NATURAL_INTENTS = {
+        "vscode": (
+            "work on code",
+            "write code",
+            "start coding",
+            "do some coding",
+            "code something",
+        ),
+        "notepad": (
+            "write something",
+            "write a note",
+            "take a note",
+            "make a note",
+            "start writing",
+        ),
+        "calculator": (
+            "do some calculations",
+            "perform calculations",
+            "need to calculate",
+            "make a calculation",
+            "solve a calculation",
+        ),
+        "explorer": (
+            "find my files",
+            "look for my files",
+            "browse my files",
+            "manage my files",
+            "find my folders",
+        ),
+        "chrome": (
+            "browse the internet",
+            "go online",
+            "search the web",
+            "browse the web",
+        ),
+    }
+
     ACTIONS = {
         "open", "launch", "start", "run",
-        "\u0916\u094b\u0932\u094b", "\u0916\u094b\u0932",
-        "\u0916\u094b\u0932\u093f\u090f", "\u0916\u094b\u0932\u0928\u093e",
-        "\u0916\u094b\u0932\u0926\u094b", "\u091a\u0932\u093e\u0913",
-        "\u091a\u093e\u0932\u0942", "\u0936\u0941\u0930\u0942",
+        "खोलो", "खोल", "खोलिए", "खोलना",
+        "खोलदो", "चलाओ", "चालू", "शुरू",
         "kholo", "khol", "kholiye", "kholna",
         "kholdo", "chalao", "chalu", "shuru",
+    }
+
+    NEGATION_WORDS = {
+        "not", "no", "never", "don", "dont",
+        "nahi", "nahin", "mat", "नहीं", "मत",
     }
 
     FILLER_WORDS = {
         "please", "kindly", "can", "could", "would",
         "you", "for", "me", "the", "my",
-        "\u0915\u0943\u092a\u092f\u093e",
-        "\u091c\u0930\u093e",
+        "i", "need", "want", "to", "just",
+        "let", "s", "hey", "jarvis",
+        "कृपया", "जरा",
     }
 
     def _normalize(self, text):
         text = text.strip().lower()
         text = re.sub(
-            r"^(jarvis|\u091c\u093e\u0930\u094d\u0935\u093f\u0938)\s*[,;:!?-]*\s*",
+            r"^(jarvis|जार्विस)\s*[,;:!?-]*\s*",
             "",
             text,
         )
@@ -81,6 +109,40 @@ class CommandService:
         )
         return " ".join(text.split())
 
+    def _find_natural_intent(self, tokens):
+        matches = []
+
+        for app_id, phrases in self.NATURAL_INTENTS.items():
+            for phrase in phrases:
+                phrase_tokens = self._normalize(phrase).split()
+                size = len(phrase_tokens)
+
+                for start in range(len(tokens) - size + 1):
+                    if tokens[start:start + size] == phrase_tokens:
+                        matches.append((size, app_id))
+
+        if not matches:
+            return None
+
+        longest = max(size for size, _ in matches)
+        best_matches = {
+            app_id
+            for size, app_id in matches
+            if size == longest
+        }
+
+        if len(best_matches) != 1:
+            return None
+
+        return next(iter(best_matches))
+
+    def _build_result(self, app_id):
+        return {
+            "intent": "open_application",
+            "application": app_id,
+            "display_name": self.APPLICATIONS[app_id]["name"],
+        }
+
     def parse(self, text):
         if not isinstance(text, str) or not text.strip():
             return None
@@ -88,6 +150,13 @@ class CommandService:
         tokens = self._normalize(text).split()
 
         if not tokens:
+            return None
+
+        natural_app = self._find_natural_intent(tokens)
+
+        if natural_app is not None and any(
+            token in self.NEGATION_WORDS for token in tokens
+        ):
             return None
 
         matches = []
@@ -101,34 +170,35 @@ class CommandService:
                     if tokens[start:start + size] == alias_tokens:
                         matches.append((size, app_id, start, start + size))
 
-        if not matches:
-            return None
+        if matches:
+            longest = max(match[0] for match in matches)
+            best_matches = [
+                match for match in matches if match[0] == longest
+            ]
 
-        longest = max(match[0] for match in matches)
-        matches = [match for match in matches if match[0] == longest]
-
-        if len(matches) != 1:
-            return None
-
-        _, app_id, start, end = matches[0]
-
-        remaining = tokens[:start] + tokens[end:]
-
-        action_words = [
-            token for token in remaining if token in self.ACTIONS
-        ]
-
-        if len(action_words) != 1:
-            return None
-
-        for token in remaining:
-            if token not in self.ACTIONS and token not in self.FILLER_WORDS:
+            if len({match[1] for match in best_matches}) != 1:
                 return None
 
-        details = self.APPLICATIONS[app_id]
+            _, app_id, start, end = best_matches[0]
+            remaining = tokens[:start] + tokens[end:]
 
-        return {
-            "intent": "open_application",
-            "application": app_id,
-            "display_name": details["name"],
-        }
+            action_words = [
+                token for token in remaining if token in self.ACTIONS
+            ]
+
+            if len(action_words) != 1:
+                return None
+
+            for token in remaining:
+                if token not in self.ACTIONS and token not in self.FILLER_WORDS:
+                    return None
+
+            if natural_app is not None and natural_app != app_id:
+                return None
+
+            return self._build_result(app_id)
+
+        if natural_app is not None:
+            return self._build_result(natural_app)
+
+        return None

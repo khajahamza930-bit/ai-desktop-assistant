@@ -1,5 +1,6 @@
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QHBoxLayout,
     QInputDialog,
@@ -77,6 +78,8 @@ class MainWindow(QMainWindow):
         self.nav_buttons = {}
         self.welcome = None
         self.thinking_bubble = None
+        self.latest_assistant_row = None
+        self.regenerating = False
         self.chat_history = []
         self.chat_storage = ChatStorage()
         self.current_conversation_id = None
@@ -253,6 +256,7 @@ class MainWindow(QMainWindow):
 
         self.connection_status = QLabel("AI engine: ready")
         self.connection_status.setObjectName("StatusPill")
+        self.connection_status.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
         layout.addLayout(title_box)
         layout.addStretch()
@@ -263,7 +267,7 @@ class MainWindow(QMainWindow):
     def _build_chat_page(self):
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(32, 10, 32, 16)
+        layout.setContentsMargins(40, 12, 40, 18)
         layout.setSpacing(10)
 
         self.chat_scroll = QScrollArea()
@@ -276,8 +280,8 @@ class MainWindow(QMainWindow):
         self.messages_container = QWidget()
         self.messages_container.setObjectName("MessagesArea")
         self.messages_layout = QVBoxLayout(self.messages_container)
-        self.messages_layout.setContentsMargins(6, 16, 10, 16)
-        self.messages_layout.setSpacing(14)
+        self.messages_layout.setContentsMargins(8, 20, 12, 20)
+        self.messages_layout.setSpacing(18)
         self.messages_layout.addStretch()
 
         self.chat_scroll.setWidget(self.messages_container)
@@ -288,22 +292,25 @@ class MainWindow(QMainWindow):
         self.composer = QFrame()
         self.composer.setObjectName("Composer")
         composer_layout = QHBoxLayout(self.composer)
-        composer_layout.setContentsMargins(10, 6, 8, 6)
-        composer_layout.setSpacing(8)
+        composer_layout.setContentsMargins(12, 9, 12, 9)
+        composer_layout.setSpacing(10)
         composer_layout.setAlignment(Qt.AlignmentFlag.AlignBottom)
 
         self.message_input = ChatInput()
+        self.message_input.setMinimumHeight(44)
         self.message_input.setPlaceholderText(
             "Ask something, run a command, or Shift+Enter for a new line..."
         )
 
         self.mic_button = QPushButton("Mic")
         self.mic_button.setObjectName("MicButton")
+        self.mic_button.setMinimumHeight(42)
         self.mic_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.mic_button.setToolTip("Start voice input")
 
         self.send_button = QPushButton("Send  \u21B5")
         self.send_button.setObjectName("PrimaryButton")
+        self.send_button.setMinimumHeight(42)
         self.send_button.setCursor(Qt.CursorShape.PointingHandCursor)
 
         composer_layout.addWidget(self.message_input, 1)
@@ -326,11 +333,11 @@ class MainWindow(QMainWindow):
         panel.setObjectName("QuickActionsPanel")
 
         layout = QVBoxLayout(panel)
-        layout.setContentsMargins(14, 9, 14, 10)
-        layout.setSpacing(8)
+        layout.setContentsMargins(16, 11, 16, 12)
+        layout.setSpacing(10)
 
         heading_row = QHBoxLayout()
-        heading_row.setSpacing(8)
+        heading_row.setSpacing(10)
 
         heading = QLabel("QUICK ACTIONS")
         heading.setObjectName("QuickActionsHeading")
@@ -354,19 +361,19 @@ class MainWindow(QMainWindow):
 
         self.quick_actions_body = QWidget()
         body_layout = QVBoxLayout(self.quick_actions_body)
-        body_layout.setContentsMargins(0, 2, 0, 0)
-        body_layout.setSpacing(7)
+        body_layout.setContentsMargins(0, 4, 0, 0)
+        body_layout.setSpacing(9)
 
         app_row = QHBoxLayout()
-        app_row.setSpacing(7)
+        app_row.setSpacing(10)
 
         app_label = QLabel("APPS")
         app_label.setObjectName("QuickActionsLabel")
-        app_label.setFixedWidth(84)
+        app_label.setFixedWidth(92)
         app_row.addWidget(app_label)
 
         app_flow_host = QWidget()
-        app_flow = FlowLayout(app_flow_host, margin=0, h_spacing=7, v_spacing=6)
+        app_flow = FlowLayout(app_flow_host, margin=0, h_spacing=8, v_spacing=8)
         applications = [
             ("Notepad", "notepad"),
             ("Calculator", "calculator"),
@@ -384,15 +391,15 @@ class MainWindow(QMainWindow):
         body_layout.addLayout(app_row)
 
         ai_row = QHBoxLayout()
-        ai_row.setSpacing(7)
+        ai_row.setSpacing(10)
 
         ai_label = QLabel("AI TOOLS")
         ai_label.setObjectName("QuickActionsLabel")
-        ai_label.setFixedWidth(84)
+        ai_label.setFixedWidth(92)
         ai_row.addWidget(ai_label)
 
         ai_flow_host = QWidget()
-        ai_flow = FlowLayout(ai_flow_host, margin=0, h_spacing=7, v_spacing=6)
+        ai_flow = FlowLayout(ai_flow_host, margin=0, h_spacing=8, v_spacing=8)
         ai_actions = [
             (
                 "Explain",
@@ -422,16 +429,16 @@ class MainWindow(QMainWindow):
         body_layout.addLayout(ai_row)
 
         custom_row = QHBoxLayout()
-        custom_row.setSpacing(7)
+        custom_row.setSpacing(10)
 
         custom_label = QLabel("MY SHORTCUTS")
         custom_label.setObjectName("QuickActionsLabel")
-        custom_label.setFixedWidth(84)
+        custom_label.setFixedWidth(92)
         custom_row.addWidget(custom_label, 0, Qt.AlignmentFlag.AlignTop)
 
         self.custom_shortcuts_host = QWidget()
         self.custom_shortcuts_layout = FlowLayout(
-            self.custom_shortcuts_host, margin=0, h_spacing=7, v_spacing=6
+            self.custom_shortcuts_host, margin=0, h_spacing=8, v_spacing=8
         )
         custom_row.addWidget(self.custom_shortcuts_host, 1)
         body_layout.addLayout(custom_row)
@@ -593,23 +600,87 @@ class MainWindow(QMainWindow):
 
     def _build_settings_page(self):
         page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(40, 40, 40, 40)
-        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        page_layout = QVBoxLayout(page)
+        page_layout.setContentsMargins(28, 24, 28, 24)
 
-        api_status = "Configured" if GROQ_API_KEY else "Missing (add GROQ_API_KEY in .env)"
-        card = self._build_info_card(
-            "Environment Configuration",
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(18)
+
+        heading = QLabel("JARVIS Configuration")
+        heading.setObjectName("InfoCardTitle")
+        layout.addWidget(heading)
+
+        description = QLabel(
+            "Review your assistant configuration, voice input, and local data."
+        )
+        description.setObjectName("InfoCardSubtitle")
+        description.setWordWrap(True)
+        layout.addWidget(description)
+
+        api_status = (
+            "Configured"
+            if GROQ_API_KEY
+            else "Not configured — add GROQ_API_KEY to your local .env file"
+        )
+
+        ai_card = self._build_info_card(
+            "AI ENGINE",
             [
-                ("AI Provider", "Groq"),
+                ("Provider", "Groq"),
                 ("Model", GROQ_MODEL or "Not set"),
                 ("API Key", api_status),
-                ("Voice Input", "Offline Vosk speech recognition"),
-                ("Chat Database", str(self.chat_storage.db_path)),
             ],
         )
-        layout.addWidget(card)
+        layout.addWidget(ai_card)
+
+        voice_card = self._build_info_card(
+            "VOICE INPUT",
+            [
+                ("Recognition Engine", "Offline Vosk"),
+                ("Input Mode", "Background microphone"),
+                ("Status", "Available when microphone is enabled"),
+            ],
+        )
+        layout.addWidget(voice_card)
+
+        storage_card = self._build_info_card(
+            "LOCAL STORAGE",
+            [
+                ("Chat History", "Enabled — SQLite"),
+                ("Database", str(self.chat_storage.db_path)),
+                ("Custom Shortcuts", "Stored in the local database"),
+            ],
+        )
+        layout.addWidget(storage_card)
+
+        actions_card = self._build_info_card(
+            "APPLICATION",
+            [
+                ("Assistant", "JARVIS Desktop Assistant"),
+                ("Interface", "Dark desktop interface"),
+                ("Configuration", "Local environment settings"),
+            ],
+        )
+        layout.addWidget(actions_card)
+
+        copy_button = QPushButton("Copy Database Location")
+        copy_button.setObjectName("SecondaryButton")
+        copy_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        copy_button.clicked.connect(self._copy_database_path)
+        layout.addWidget(copy_button, alignment=Qt.AlignmentFlag.AlignLeft)
+
+        layout.addStretch(1)
+        scroll.setWidget(content)
+        page_layout.addWidget(scroll)
         return page
+
+    def _copy_database_path(self):
+        QApplication.clipboard().setText(str(self.chat_storage.db_path))
+        self.connection_status.setText("Database location copied")
 
     # ---------- Signals ----------
 
@@ -781,6 +852,8 @@ class MainWindow(QMainWindow):
 
     def _clear_messages_area(self):
         self._remove_thinking_indicator()
+        self.latest_assistant_row = None
+        self.regenerating = False
         self.welcome = None
 
         while self.messages_layout.count() > 1:
@@ -802,7 +875,7 @@ class MainWindow(QMainWindow):
             self._refresh_conversation_list()
             return
 
-        for item in messages:
+        for index, item in enumerate(messages):
             role = item["role"]
             content = item["content"]
 
@@ -811,10 +884,20 @@ class MainWindow(QMainWindow):
                 "text": content,
             })
 
+            can_regenerate = (
+                index == len(messages) - 1
+                and role == "assistant"
+                and index > 0
+                and messages[index - 1]["role"] == "user"
+            )
+
             self._add_message(
                 content,
                 role == "user",
                 timestamp=item.get("created_at"),
+                on_regenerate=(
+                    self._regenerate_response if can_regenerate else None
+                ),
             )
 
         self._refresh_conversation_list()
@@ -900,23 +983,60 @@ class MainWindow(QMainWindow):
         bar = self.chat_scroll.verticalScrollBar()
         bar.setValue(bar.maximum())
 
-    def _add_message(self, text, is_user, timestamp=None):
+    def _add_message(
+        self, text, is_user, timestamp=None, on_regenerate=None
+    ):
         row = MessageRow(
             text=text,
             is_user=is_user,
             app_name=APP_NAME,
             timestamp=timestamp,
+            on_regenerate=on_regenerate,
         )
         self._insert_widget(row)
 
+        if on_regenerate is not None:
+            self.latest_assistant_row = row
+
+        return row
+
     def _set_busy_controls(self, busy):
-        self.send_button.setEnabled(not busy)
+        self.send_button.setText(
+            "Stop" if self.ai_worker is not None else "Send  ↵"
+        )
+        self.send_button.setEnabled(
+            self.ai_worker is not None or not busy
+        )
+        self.send_button.setToolTip(
+            "Stop generating response"
+            if self.ai_worker is not None
+            else "Send message"
+        )
         self.mic_button.setEnabled(not busy)
         self.message_input.setEnabled(not busy)
         self.new_chat_button.setEnabled(not busy)
         self.history_list.setEnabled(not busy)
 
+    def _stop_ai_generation(self):
+        if self.ai_worker is None:
+            return
+
+        if self.ai_worker.isRunning():
+            self.ai_worker.cancel()
+            self.send_button.setText("Stopping...")
+            self.send_button.setEnabled(False)
+            self._set_status(
+                "AI response: stopping...",
+                state="busy",
+                sidebar_text="Stopping response",
+            )
+
+
     def _send_message(self):
+        if self.ai_worker is not None:
+            self._stop_ai_generation()
+            return
+
         text = self.message_input.text().strip()
 
         if not text:
@@ -952,6 +1072,10 @@ class MainWindow(QMainWindow):
             self._set_status("Chat storage issue", state="error")
             return
 
+        if self.latest_assistant_row is not None:
+            self.latest_assistant_row.set_regenerate_enabled(False)
+            self.latest_assistant_row = None
+
         self._refresh_conversation_list()
         self._remove_welcome()
         self._add_message(text, True)
@@ -979,27 +1103,122 @@ class MainWindow(QMainWindow):
             parent=self,
         )
 
+        self._set_busy_controls(True)
         self.ai_worker.response_ready.connect(self._handle_ai_response)
+        self.ai_worker.command_ready.connect(self._handle_ai_command)
+        self.ai_worker.cancelled.connect(self._handle_ai_cancelled)
         self.ai_worker.error_occurred.connect(self._handle_ai_error)
         self.ai_worker.finished.connect(self._on_worker_finished)
         self.ai_worker.start()
 
+    def _regenerate_response(self):
+        if (
+            self.ai_worker is not None
+            or self.voice_worker is not None
+            or self._closing
+        ):
+            return
+
+        if len(self.chat_history) < 2:
+            return
+
+        previous_user = self.chat_history[-2]
+        previous_assistant = self.chat_history[-1]
+
+        if (
+            previous_user["role"] != "user"
+            or previous_assistant["role"] != "assistant"
+        ):
+            return
+
+        prompt = previous_user["text"]
+        history = [
+            dict(item) for item in self.chat_history[:-2]
+        ]
+
+        self.regenerating = True
+        self.ai_request_succeeded = False
+
+        if self.latest_assistant_row is not None:
+            self.latest_assistant_row.set_regenerate_enabled(False)
+
+        self._set_status(
+            "AI engine: regenerating...",
+            state="busy",
+            sidebar_text="Generating a new reply",
+        )
+        self._set_busy_controls(True)
+        self._show_thinking_indicator()
+
+        self.ai_worker = AIWorker(
+            prompt,
+            history=history,
+            classify_commands=False,
+            parent=self,
+        )
+
+        self._set_busy_controls(True)
+        self.ai_worker.response_ready.connect(self._handle_ai_response)
+        self.ai_worker.cancelled.connect(self._handle_ai_cancelled)
+        self.ai_worker.error_occurred.connect(self._handle_ai_error)
+        self.ai_worker.finished.connect(self._on_worker_finished)
+        self.ai_worker.start()
+
+    def _handle_ai_cancelled(self):
+        self._remove_thinking_indicator()
+        self._set_status(
+            "AI response stopped",
+            state="ready",
+            sidebar_text="Response stopped",
+        )
+
     def _handle_ai_response(self, reply):
         self._remove_thinking_indicator()
-        self._add_message(reply, False)
-        self.chat_history.append({
-            "role": "assistant",
-            "text": reply,
-        })
 
-        try:
-            self.chat_storage.add_message(
-                self.current_conversation_id,
-                "assistant",
+        if self.regenerating:
+            try:
+                self.chat_storage.replace_last_assistant_message(
+                    self.current_conversation_id,
+                    reply,
+                )
+            except Exception as error:
+                print("JARVIS storage error:", error)
+
+            if self.chat_history and self.chat_history[-1]["role"] == "assistant":
+                self.chat_history[-1]["text"] = reply
+
+            if self.latest_assistant_row is not None:
+                self.messages_layout.removeWidget(
+                    self.latest_assistant_row
+                )
+                self.latest_assistant_row.deleteLater()
+
+            self.latest_assistant_row = None
+            self._add_message(
                 reply,
+                False,
+                on_regenerate=self._regenerate_response,
             )
-        except Exception as error:
-            print("JARVIS storage error:", error)
+            self.regenerating = False
+        else:
+            self._add_message(
+                reply,
+                False,
+                on_regenerate=self._regenerate_response,
+            )
+            self.chat_history.append({
+                "role": "assistant",
+                "text": reply,
+            })
+
+            try:
+                self.chat_storage.add_message(
+                    self.current_conversation_id,
+                    "assistant",
+                    reply,
+                )
+            except Exception as error:
+                print("JARVIS storage error:", error)
 
         self._refresh_conversation_list()
         self.ai_request_succeeded = True
@@ -1008,6 +1227,10 @@ class MainWindow(QMainWindow):
             state="ready",
             sidebar_text="Interface online",
         )
+
+    def _handle_ai_command(self, application):
+        result = self.application_service.launch(application)
+        self._handle_ai_response(result["message"])
 
     def _handle_ai_error(self, error):
         print("JARVIS AI error:", error)
@@ -1027,6 +1250,11 @@ class MainWindow(QMainWindow):
 
     def _on_worker_finished(self):
         self._remove_thinking_indicator()
+
+        if self.regenerating and not self.ai_request_succeeded:
+            self.regenerating = False
+            if self.latest_assistant_row is not None:
+                self.latest_assistant_row.set_regenerate_enabled(True)
 
         if self.ai_worker is not None:
             self.ai_worker.deleteLater()
