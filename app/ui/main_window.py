@@ -28,6 +28,8 @@ from app.services.chat_storage import ChatStorage
 from app.services.command_service import CommandService
 from app.services.shortcut_service import ShortcutService
 from app.services.task_service import TaskService
+from app.services.system_service import SystemService
+from app.ui.system_page import SystemPage
 from app.ui.shortcut_dialog import ShortcutManagerDialog
 from app.ui.theme import APP_STYLE
 from app.ui.widgets import (
@@ -44,6 +46,7 @@ APP_NAME = "JARVIS"
 PAGES = [
     ("Chat", "Ask questions and give commands"),
     ("Tasks", "Notes, reminders and daily planning"),
+    ("System", "Live system monitoring and controls"),
     ("Settings", "Environment status and configuration"),
 ]
 
@@ -91,6 +94,7 @@ class MainWindow(QMainWindow):
         self.application_service = ApplicationService()
         self.shortcut_service = ShortcutService(self.chat_storage.db_path)
         self.task_service = TaskService(self.chat_storage.db_path)
+        self.system_service = SystemService()
         self.ai_request_succeeded = False
         self._closing = False
         self._quick_actions_expanded = True
@@ -100,6 +104,7 @@ class MainWindow(QMainWindow):
         self._restore_latest_conversation()
         self._set_status("AI engine: ready", state="ready", sidebar_text="Interface online")
         self._setup_reminder_notifications()
+        QApplication.instance().aboutToQuit.connect(self.system_page.stop_monitoring)
 
     # ---------- Building the interface ----------
 
@@ -124,6 +129,8 @@ class MainWindow(QMainWindow):
         self.pages = QStackedWidget()
         self.pages.addWidget(self._build_chat_page())
         self.pages.addWidget(self._build_tasks_page())
+        self.system_page = SystemPage(self.system_service, self.application_service)
+        self.pages.addWidget(self.system_page)
         self.pages.addWidget(self._build_settings_page())
         workspace_layout.addWidget(self.pages, 1)
 
