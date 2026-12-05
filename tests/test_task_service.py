@@ -109,5 +109,171 @@ class TaskServiceTests(unittest.TestCase):
         self.assertEqual(restored["title"], "Persistent task")
 
 
+    def test_create_task_with_reminder(self):
+        task = self.service.add_task(
+            "Study machine learning",
+            reminder_at="2026-12-06T10:30:00+05:30",
+        )
+
+        self.assertEqual(
+            task["reminder_at"],
+            "2026-12-06T05:00:00+00:00",
+        )
+        self.assertIsNone(task["reminder_notified_at"])
+
+    def test_reminder_requires_timezone(self):
+        with self.assertRaisesRegex(ValueError, "timezone"):
+            self.service.add_task(
+                "Invalid reminder",
+                reminder_at="2026-12-06T10:30:00",
+            )
+
+    def test_invalid_reminder_datetime_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "ISO 8601"):
+            self.service.add_task(
+                "Invalid reminder",
+                reminder_at="tomorrow morning",
+            )
+
+    def test_claim_due_reminders_only_returns_due_unnotified_tasks(self):
+        self.service.add_task(
+            "Due reminder",
+            reminder_at="2026-12-06T05:00:00+00:00",
+        )
+        self.service.add_task(
+            "Future reminder",
+            reminder_at="2026-12-06T12:00:00+00:00",
+        )
+        self.service.add_task(
+            "No reminder",
+        )
+
+        reminders = self.service.claim_due_reminders(
+            now="2026-12-06T06:00:00+00:00"
+        )
+
+        self.assertEqual(len(reminders), 1)
+        self.assertEqual(reminders[0]["title"], "Due reminder")
+        self.assertIsNotNone(reminders[0]["reminder_notified_at"])
+
+    def test_claiming_same_reminder_twice_does_not_duplicate_it(self):
+        task = self.service.add_task(
+            "One-time reminder",
+            reminder_at="2026-12-06T05:00:00+00:00",
+        )
+
+        first = self.service.claim_due_reminders(
+            now="2026-12-06T06:00:00+00:00"
+        )
+        second = self.service.claim_due_reminders(
+            now="2026-12-06T06:01:00+00:00"
+        )
+
+        self.assertEqual(len(first), 1)
+        self.assertEqual(first[0]["id"], task["id"])
+        self.assertEqual(second, [])
+
+    def test_completed_tasks_are_not_claimed(self):
+        self.service.add_task(
+            "Completed task",
+            status="completed",
+            reminder_at="2026-12-06T05:00:00+00:00",
+        )
+
+        reminders = self.service.claim_due_reminders(
+            now="2026-12-06T06:00:00+00:00"
+        )
+
+        self.assertEqual(reminders, [])
+
+    def test_rescheduling_reminder_resets_notification_history(self):
+        task = self.service.add_task(
+            "Rescheduled task",
+            reminder_at="2026-12-06T05:00:00+00:00",
+        )
+        self.service.claim_due_reminders(
+            now="2026-12-06T06:00:00+00:00"
+        )
+
+        updated = self.service.update_task(
+            task["id"],
+            "Rescheduled task",
+            reminder_at="2026-12-06T08:00:00+00:00",
+        )
+
+        self.assertEqual(
+            updated["reminder_at"],
+            "2026-12-06T08:00:00+00:00",
+        )
+        self.assertIsNone(updated["reminder_notified_at"])
+
+    def test_unchanged_reminder_preserves_notification_history(self):
+        task = self.service.add_task(
+            "Unchanged reminder",
+            reminder_at="2026-12-06T05:00:00+00:00",
+        )
+        self.service.claim_due_reminders(
+            now="2026-12-06T06:00:00+00:00"
+        )
+
+        updated = self.service.update_task(
+            task["id"],
+            "Updated title",
+            reminder_at="2026-12-06T05:00:00+00:00",
+        )
+
+        self.assertIsNotNone(updated["reminder_notified_at"])
+
+    def test_reminders_persist_after_reopening_database(self):
+        task = self.service.add_task(
+            "Persistent reminder",
+            reminder_at="2026-12-06T05:00:00+00:00",
+        )
+
+        reopened_service = TaskService(self.db_path)
+        restored = reopened_service.get_task(task["id"])
+
+        self.assertEqual(
+            restored["reminder_at"],
+            "2026-12-06T05:00:00+00:00",
+        )
+        self.assertIsNone(restored["reminder_notified_at"])
+
+    def test_old_database_is_migrated_without_losing_tasks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            old_db = Path(directory) / "old_tasks.db"
+
+            import sqlite3
+            connection = sqlite3.connect(str(old_db))
+            connection.execute("""
+                CREATE TABLE tasks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    title TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    due_date TEXT,
+                    priority TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+            """)
+            connection.execute("""
+                INSERT INTO tasks (
+                    title, description, priority, status,
+                    created_at, updated_at
+                )
+                VALUES ('Existing task', '', 'medium', 'pending', 'now', 'now')
+            """)
+            connection.commit()
+            connection.close()
+
+            migrated = TaskService(old_db)
+            task = migrated.get_task(1)
+
+            self.assertEqual(task["title"], "Existing task")
+            self.assertIsNone(task["reminder_at"])
+            self.assertIsNone(task["reminder_notified_at"])
+
+
 if __name__ == "__main__":
     unittest.main()

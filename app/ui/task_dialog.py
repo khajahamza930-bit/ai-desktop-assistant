@@ -1,8 +1,9 @@
-from PySide6.QtCore import QDate, Qt
+from PySide6.QtCore import QDate, QDateTime, Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDateEdit,
+    QDateTimeEdit,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
@@ -68,6 +69,30 @@ class TaskEditorDialog(QDialog):
         due_date_row.addWidget(self.due_date_input)
         form.addRow("Due date", due_date_row)
 
+        self.reminder_enabled = QCheckBox("Set a reminder")
+        self.reminder_input = QDateTimeEdit()
+        self.reminder_input.setCalendarPopup(True)
+        self.reminder_input.setDisplayFormat("dd MMM yyyy, hh:mm AP")
+        self.reminder_input.setDateTime(QDateTime.currentDateTime())
+
+        existing_reminder = self.task.get("reminder_at")
+        if existing_reminder:
+            parsed_reminder = QDateTime.fromString(
+                existing_reminder,
+                Qt.DateFormat.ISODate,
+            )
+            if parsed_reminder.isValid():
+                self.reminder_input.setDateTime(parsed_reminder.toLocalTime())
+                self.reminder_enabled.setChecked(True)
+
+        self.reminder_input.setEnabled(self.reminder_enabled.isChecked())
+        self.reminder_enabled.toggled.connect(self.reminder_input.setEnabled)
+
+        reminder_row = QVBoxLayout()
+        reminder_row.addWidget(self.reminder_enabled)
+        reminder_row.addWidget(self.reminder_input)
+        form.addRow("Reminder", reminder_row)
+
         self.priority_input = QComboBox()
         for label, value in (
             ("Low", "low"),
@@ -115,6 +140,14 @@ class TaskEditorDialog(QDialog):
             "title": self.title_input.text(),
             "description": self.description_input.toPlainText(),
             "due_date": due_date,
+            "reminder_at": (
+                self.reminder_input.dateTime()
+                .toPython()
+                .astimezone()
+                .isoformat(timespec="seconds")
+                if self.reminder_enabled.isChecked()
+                else None
+            ),
             "priority": self.priority_input.currentData(),
             "status": self.status_input.currentData(),
         }

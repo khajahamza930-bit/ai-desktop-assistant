@@ -7,6 +7,9 @@ from pathlib import Path
 from app.services.chat_storage import DEFAULT_DATABASE
 
 
+_UNSET = object()
+
+
 class TaskService:
     MAX_TITLE_LENGTH = 120
     MAX_DESCRIPTION_LENGTH = 2000
@@ -35,6 +38,38 @@ class TaskService:
         return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
     @staticmethod
+    def _normalize_datetime(value, field_name):
+        if isinstance(value, datetime):
+            parsed = value
+        elif isinstance(value, str):
+            try:
+                parsed = datetime.fromisoformat(
+                    value.replace("Z", "+00:00")
+                )
+            except ValueError:
+                raise ValueError(
+                    f"{field_name} must be an ISO 8601 datetime with timezone."
+                ) from None
+        else:
+            raise ValueError(
+                f"{field_name} must be an ISO 8601 datetime with timezone."
+            )
+
+        if parsed.tzinfo is None or parsed.utcoffset() is None:
+            raise ValueError(
+                f"{field_name} must include a timezone."
+            )
+
+        return parsed.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+    @classmethod
+    def _validate_reminder_at(cls, reminder_at):
+        if reminder_at in (None, ""):
+            return None
+
+        return cls._normalize_datetime(reminder_at, "Reminder time")
+
+    @staticmethod
     def _validate_due_date(due_date):
         if due_date in (None, ""):
             return None
@@ -53,7 +88,9 @@ class TaskService:
         return due_date
 
     @classmethod
-    def _validate(cls, title, description, due_date, priority, status):
+    def _validate(
+        cls, title, description, due_date, priority, status, reminder_at
+    ):
         if not isinstance(title, str):
             raise ValueError("Task title must be text.")
 
@@ -92,6 +129,7 @@ class TaskService:
             "due_date": cls._validate_due_date(due_date),
             "priority": priority,
             "status": status,
+            "reminder_at": cls._validate_reminder_at(reminder_at),
         }
 
     def initialize(self):
@@ -108,13 +146,38 @@ class TaskService:
                     status TEXT NOT NULL
                         CHECK(status IN ('pending', 'in_progress', 'completed')),
                     created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
+                    updated_at TEXT NOT NULL,
+                    reminder_at TEXT,
+                    reminder_notified_at TEXT
                 )
             """)
+
+            # Safely upgrade databases created before reminders existed.
+            columns = {
+                row["name"]
+                for row in connection.execute(
+                    "PRAGMA table_info(tasks)"
+                ).fetchall()
+            }
+
+            if "reminder_at" not in columns:
+                connection.execute(
+                    "ALTER TABLE tasks ADD COLUMN reminder_at TEXT"
+                )
+
+            if "reminder_notified_at" not in columns:
+                connection.execute(
+                    "ALTER TABLE tasks ADD COLUMN reminder_notified_at TEXT"
+                )
 
             connection.execute("""
                 CREATE INDEX IF NOT EXISTS idx_tasks_status_due_date
                 ON tasks(status, due_date)
+            """)
+
+            connection.execute("""
+                CREATE INDEX IF NOT EXISTS idx_tasks_reminders
+                ON tasks(status, reminder_at, reminder_notified_at)
             """)
 
     def add_task(
@@ -124,9 +187,10 @@ class TaskService:
         due_date=None,
         priority="medium",
         status="pending",
+        reminder_at=None,
     ):
         values = self._validate(
-            title, description, due_date, priority, status
+            title, description, due_date, priority, status, reminder_at
         )
         timestamp = self._timestamp()
 
@@ -134,9 +198,9 @@ class TaskService:
             cursor = connection.execute("""
                 INSERT INTO tasks (
                     title, description, due_date, priority, status,
-                    created_at, updated_at
+                    created_at, updated_at, reminder_at, reminder_notified_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)
             """, (
                 values["title"],
                 values["description"],
@@ -145,6 +209,7 @@ class TaskService:
                 values["status"],
                 timestamp,
                 timestamp,
+                values["reminder_at"],
             ))
 
             task_id = cursor.lastrowid
@@ -154,8 +219,7 @@ class TaskService:
     def get_task(self, task_id):
         with self._connection() as connection:
             row = connection.execute("""
-                SELECT id, title, description, due_date, priority, status,
-                       created_at, updated_at
+                SELECT *
                 FROM tasks
                 WHERE id = ?
             """, (task_id,)).fetchone()
@@ -171,8 +235,7 @@ class TaskService:
         with self._connection() as connection:
             if status is None:
                 rows = connection.execute("""
-                    SELECT id, title, description, due_date, priority, status,
-                           created_at, updated_at
+                    SELECT *
                     FROM tasks
                     ORDER BY
                         CASE WHEN due_date IS NULL THEN 1 ELSE 0 END,
@@ -182,8 +245,7 @@ class TaskService:
                 """).fetchall()
             else:
                 rows = connection.execute("""
-                    SELECT id, title, description, due_date, priority, status,
-                           created_at, updated_at
+                    SELECT *
                     FROM tasks
                     WHERE status = ?
                     ORDER BY
@@ -198,24 +260,43 @@ class TaskService:
     def update_task(
         self,
         task_id,
-        title,
-        description="",
-        due_date=None,
-        priority="medium",
-        status="pending",
+        title=None,
+        description=None,
+        due_date=_UNSET,
+        priority=None,
+        status=None,
+        reminder_at=_UNSET,
     ):
-        values = self._validate(
-            title, description, due_date, priority, status
-        )
-
         with self._connection() as connection:
-            cursor = connection.execute("""
+            existing = connection.execute(
+                "SELECT * FROM tasks WHERE id = ?",
+                (task_id,),
+            ).fetchone()
+
+            if existing is None:
+                raise ValueError("Task not found.")
+
+            values = self._validate(
+                existing["title"] if title is None else title,
+                existing["description"] if description is None else description,
+                existing["due_date"] if due_date is _UNSET else due_date,
+                existing["priority"] if priority is None else priority,
+                existing["status"] if status is None else status,
+                existing["reminder_at"] if reminder_at is _UNSET else reminder_at,
+            )
+
+            connection.execute("""
                 UPDATE tasks
                 SET title = ?,
                     description = ?,
                     due_date = ?,
                     priority = ?,
                     status = ?,
+                    reminder_notified_at = CASE
+                        WHEN reminder_at IS NOT ? THEN NULL
+                        ELSE reminder_notified_at
+                    END,
+                    reminder_at = ?,
                     updated_at = ?
                 WHERE id = ?
             """, (
@@ -224,14 +305,47 @@ class TaskService:
                 values["due_date"],
                 values["priority"],
                 values["status"],
+                values["reminder_at"],
+                values["reminder_at"],
                 self._timestamp(),
                 task_id,
             ))
 
-            if cursor.rowcount == 0:
-                raise ValueError("Task not found.")
-
         return self.get_task(task_id)
+
+    def claim_due_reminders(self, now=None):
+        """Atomically claim due reminders so they are delivered only once."""
+        current_time = (
+            self._normalize_datetime(now, "Current time")
+            if now is not None
+            else self._timestamp()
+        )
+
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            rows = connection.execute("""
+                SELECT *
+                FROM tasks
+                WHERE reminder_at IS NOT NULL
+                  AND reminder_at <= ?
+                  AND reminder_notified_at IS NULL
+                  AND status != 'completed'
+                ORDER BY reminder_at ASC, id ASC
+            """, (current_time,)).fetchall()
+
+            reminders = [dict(row) for row in rows]
+
+            for reminder in reminders:
+                connection.execute("""
+                    UPDATE tasks
+                    SET reminder_notified_at = ?
+                    WHERE id = ?
+                      AND reminder_notified_at IS NULL
+                """, (current_time, reminder["id"]))
+
+                reminder["reminder_notified_at"] = current_time
+
+        return reminders
 
     def delete_task(self, task_id):
         with self._connection() as connection:

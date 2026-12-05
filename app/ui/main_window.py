@@ -14,6 +14,8 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QStyle,
+    QSystemTrayIcon,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -26,7 +28,6 @@ from app.services.chat_storage import ChatStorage
 from app.services.command_service import CommandService
 from app.services.shortcut_service import ShortcutService
 from app.services.task_service import TaskService
-from app.services.voice_worker import VoiceWorker
 from app.ui.shortcut_dialog import ShortcutManagerDialog
 from app.ui.theme import APP_STYLE
 from app.ui.widgets import (
@@ -86,7 +87,6 @@ class MainWindow(QMainWindow):
         self.chat_storage = ChatStorage()
         self.current_conversation_id = None
         self.ai_worker = None
-        self.voice_worker = None
         self.command_service = CommandService()
         self.application_service = ApplicationService()
         self.shortcut_service = ShortcutService(self.chat_storage.db_path)
@@ -99,6 +99,7 @@ class MainWindow(QMainWindow):
         self._connect_signals()
         self._restore_latest_conversation()
         self._set_status("AI engine: ready", state="ready", sidebar_text="Interface online")
+        self._setup_reminder_notifications()
 
     # ---------- Building the interface ----------
 
@@ -305,19 +306,12 @@ class MainWindow(QMainWindow):
             "Ask something, run a command, or Shift+Enter for a new line..."
         )
 
-        self.mic_button = QPushButton("Mic")
-        self.mic_button.setObjectName("MicButton")
-        self.mic_button.setMinimumHeight(42)
-        self.mic_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.mic_button.setToolTip("Start voice input")
-
         self.send_button = QPushButton("Send  \u21B5")
         self.send_button.setObjectName("PrimaryButton")
         self.send_button.setMinimumHeight(42)
         self.send_button.setCursor(Qt.CursorShape.PointingHandCursor)
 
         composer_layout.addWidget(self.message_input, 1)
-        composer_layout.addWidget(self.mic_button)
         composer_layout.addWidget(self.send_button)
         layout.addWidget(self.composer)
 
@@ -498,7 +492,7 @@ class MainWindow(QMainWindow):
         )
 
     def _run_ai_shortcut(self, prompt):
-        if self.ai_worker is not None or self.voice_worker is not None:
+        if self.ai_worker is not None:
             return
 
         self.message_input.setText(prompt)
@@ -773,6 +767,53 @@ class MainWindow(QMainWindow):
         card_layout.addLayout(actions)
         return card
 
+    def _setup_reminder_notifications(self):
+        self.reminder_tray = None
+
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            tray_icon = QApplication.style().standardIcon(
+                QStyle.StandardPixmap.SP_ComputerIcon
+            )
+            self.reminder_tray = QSystemTrayIcon(tray_icon, self)
+            self.reminder_tray.setToolTip("JARVIS task reminders")
+            self.reminder_tray.show()
+
+        self.reminder_timer = QTimer(self)
+        self.reminder_timer.setInterval(30_000)
+        self.reminder_timer.timeout.connect(self._check_due_reminders)
+        self.reminder_timer.start()
+
+        QTimer.singleShot(0, self._check_due_reminders)
+
+    def _check_due_reminders(self):
+        try:
+            reminders = self.task_service.claim_due_reminders()
+        except Exception as error:
+            self.statusBar().showMessage(
+                f"Reminder check failed: {error}",
+                10000,
+            )
+            return
+
+        for reminder in reminders:
+            title = reminder["title"]
+            description = reminder.get("description", "").strip()
+            message = description or "You have a task waiting for you."
+
+            if self.reminder_tray is not None:
+                self.reminder_tray.showMessage(
+                    "JARVIS reminder",
+                    f"{title}\n{message}",
+                    QSystemTrayIcon.MessageIcon.Information,
+                    10000,
+                )
+            else:
+                QMessageBox.information(
+                    self,
+                    "JARVIS reminder",
+                    f"{title}\n\n{message}",
+                )
+
     def _open_task_editor(self, task=None):
         from app.ui.task_dialog import TaskEditorDialog
 
@@ -870,15 +911,6 @@ class MainWindow(QMainWindow):
         )
         layout.addWidget(ai_card)
 
-        voice_card = self._build_info_card(
-            "VOICE INPUT",
-            [
-                ("Recognition Engine", "Offline Vosk"),
-                ("Input Mode", "Background microphone"),
-                ("Status", "Available when microphone is enabled"),
-            ],
-        )
-        layout.addWidget(voice_card)
 
         storage_card = self._build_info_card(
             "LOCAL STORAGE",
@@ -921,7 +953,6 @@ class MainWindow(QMainWindow):
         self.sidebar_toggle_button.clicked.connect(self._toggle_sidebar)
         self.new_chat_button.clicked.connect(self._new_chat)
         self.send_button.clicked.connect(self._send_message)
-        self.mic_button.clicked.connect(self._toggle_voice_input)
         self.quick_toggle_button.clicked.connect(self._toggle_quick_actions)
         self.manage_shortcuts_button.clicked.connect(
             self._open_shortcut_manager
@@ -984,11 +1015,11 @@ class MainWindow(QMainWindow):
         self.history_list.setCurrentRow(active_row)
         self.history_list.blockSignals(False)
         self.history_list.setEnabled(
-            self.ai_worker is None and self.voice_worker is None
+            self.ai_worker is None
         )
 
     def _open_conversation_item(self, item):
-        if self.ai_worker is not None or self.voice_worker is not None:
+        if self.ai_worker is not None:
             return
 
         conversation_id = item.data(Qt.ItemDataRole.UserRole)
@@ -1004,7 +1035,7 @@ class MainWindow(QMainWindow):
         self._navigate(0)
 
     def _open_history_context_menu(self, position):
-        if self.ai_worker is not None or self.voice_worker is not None:
+        if self.ai_worker is not None:
             return
 
         item = self.history_list.itemAt(position)
@@ -1245,7 +1276,6 @@ class MainWindow(QMainWindow):
             if self.ai_worker is not None
             else "Send message"
         )
-        self.mic_button.setEnabled(not busy)
         self.message_input.setEnabled(not busy)
         self.new_chat_button.setEnabled(not busy)
         self.history_list.setEnabled(not busy)
@@ -1275,7 +1305,7 @@ class MainWindow(QMainWindow):
         if not text:
             return
 
-        if self.ai_worker is not None or self.voice_worker is not None:
+        if self.ai_worker is not None:
             return
 
         command = self.command_service.parse(text)
@@ -1345,11 +1375,7 @@ class MainWindow(QMainWindow):
         self.ai_worker.start()
 
     def _regenerate_response(self):
-        if (
-            self.ai_worker is not None
-            or self.voice_worker is not None
-            or self._closing
-        ):
+        if self.ai_worker is not None or self._closing:
             return
 
         if len(self.chat_history) < 2:
@@ -1494,8 +1520,7 @@ class MainWindow(QMainWindow):
             self.ai_worker = None
 
         if self._closing:
-            if self.voice_worker is None or not self.voice_worker.isRunning():
-                self.close()
+            self.close()
             return
 
         self._set_busy_controls(False)
@@ -1515,130 +1540,13 @@ class MainWindow(QMainWindow):
 
         self.message_input.setFocus()
 
-    def _toggle_voice_input(self):
-        if self._closing or self.ai_worker is not None:
-            return
 
-        if self.voice_worker is not None:
-            if self.voice_worker.isRunning():
-                self.voice_worker.stop()
-                self.mic_button.setText("Stopping...")
-                self.mic_button.setEnabled(False)
-                self._set_status(
-                    "Voice input: stopping...",
-                    state="busy",
-                    sidebar_text="Stopping mic",
-                )
-            return
 
-        self.voice_worker = VoiceWorker(parent=self)
-        self.voice_worker.listening_started.connect(
-            self._on_voice_listening_started
-        )
-        self.voice_worker.transcription_ready.connect(
-            self._handle_voice_transcription
-        )
-        self.voice_worker.error_occurred.connect(
-            self._handle_voice_error
-        )
-        self.voice_worker.finished.connect(
-            self._on_voice_worker_finished
-        )
 
-        self.send_button.setEnabled(False)
-        self.message_input.setEnabled(False)
-        self.new_chat_button.setEnabled(False)
-        self.history_list.setEnabled(False)
 
-        self.mic_button.setText("Stop")
-        self.mic_button.setProperty("recording", True)
-        self._repolish(self.mic_button)
-        self.mic_button.setToolTip("Stop voice recording")
-        self._set_status(
-            "Voice input: starting...",
-            state="listening",
-            sidebar_text="Starting microphone",
-        )
-        self.voice_worker.start()
-
-    def _on_voice_listening_started(self):
-        self._set_status(
-            "Voice input: listening...",
-            state="listening",
-            sidebar_text="Listening...",
-        )
-
-    def _handle_voice_transcription(self, text):
-        transcription = text.strip() if isinstance(text, str) else ""
-
-        if not transcription:
-            self._set_status(
-                "Voice input: no speech detected",
-                state="ready",
-                sidebar_text="Interface online",
-            )
-            return
-
-        self.message_input.setText(transcription)
-
-        command = self.command_service.parse(transcription)
-
-        if command is not None:
-            result = self.application_service.launch(
-                command["application"]
-            )
-            self._set_status(
-                "Voice command: " + result["message"],
-                state="ready" if result["success"] else "error",
-                sidebar_text="Interface online",
-            )
-            return
-
-        self._set_status(
-            "Voice input: transcription ready",
-            state="ready",
-            sidebar_text="Interface online",
-        )
-
-    def _handle_voice_error(self, error):
-        print("JARVIS voice error:", error)
-        self._set_status(
-            "Voice input: microphone issue",
-            state="error",
-            sidebar_text="Microphone issue",
-        )
-
-    def _on_voice_worker_finished(self):
-        if self.voice_worker is not None:
-            self.voice_worker.deleteLater()
-            self.voice_worker = None
-
-        if self._closing:
-            if self.ai_worker is None or not self.ai_worker.isRunning():
-                self.close()
-            return
-
-        self.mic_button.setText("Mic")
-        self.mic_button.setProperty("recording", False)
-        self._repolish(self.mic_button)
-        self.mic_button.setToolTip("Start voice input")
-        self._set_busy_controls(False)
-
-        if self.connection_status.text() in (
-            "Voice input: starting...",
-            "Voice input: stopping...",
-            "Voice input: listening...",
-        ):
-            self._set_status(
-                "AI engine: connected",
-                state="ready",
-                sidebar_text="Interface online",
-            )
-
-        self.message_input.setFocus()
 
     def _new_chat(self):
-        if self.ai_worker is not None or self.voice_worker is not None:
+        if self.ai_worker is not None:
             return
 
         try:
@@ -1666,16 +1574,9 @@ class MainWindow(QMainWindow):
         ai_running = (
             self.ai_worker is not None and self.ai_worker.isRunning()
         )
-        voice_running = (
-            self.voice_worker is not None and self.voice_worker.isRunning()
-        )
-
-        if ai_running or voice_running:
+        if ai_running:
             self._closing = True
             self._set_busy_controls(True)
-
-            if voice_running:
-                self.voice_worker.stop()
 
             self._set_status(
                 "JARVIS: finishing background tasks...",
@@ -1684,5 +1585,11 @@ class MainWindow(QMainWindow):
             )
             event.ignore()
             return
+
+        if hasattr(self, "reminder_timer"):
+            self.reminder_timer.stop()
+
+        if self.reminder_tray is not None:
+            self.reminder_tray.hide()
 
         event.accept()
