@@ -1,5 +1,6 @@
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
+    QComboBox,
     QApplication,
     QFrame,
     QHBoxLayout,
@@ -24,6 +25,7 @@ from app.services.application_service import ApplicationService
 from app.services.chat_storage import ChatStorage
 from app.services.command_service import CommandService
 from app.services.shortcut_service import ShortcutService
+from app.services.task_service import TaskService
 from app.services.voice_worker import VoiceWorker
 from app.ui.shortcut_dialog import ShortcutManagerDialog
 from app.ui.theme import APP_STYLE
@@ -88,6 +90,7 @@ class MainWindow(QMainWindow):
         self.command_service = CommandService()
         self.application_service = ApplicationService()
         self.shortcut_service = ShortcutService(self.chat_storage.db_path)
+        self.task_service = TaskService(self.chat_storage.db_path)
         self.ai_request_succeeded = False
         self._closing = False
         self._quick_actions_expanded = True
@@ -576,27 +579,257 @@ class MainWindow(QMainWindow):
             row.addWidget(label, 1)
             row.addWidget(value, 2)
             layout.addLayout(row)
-
         return card
-
     def _build_tasks_page(self):
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(40, 40, 40, 40)
-        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.setContentsMargins(40, 32, 40, 32)
+        layout.setSpacing(18)
 
-        card = self._build_info_card(
-            "Tasks & Reminders",
-            [
-                ("Status", "Planned for Phase 5"),
-                (
-                    "Scope",
-                    "Daily notes, reminders, and quick checklist tracking integrated with voice commands.",
-                ),
-            ],
+        header = QHBoxLayout()
+        heading = QLabel("Tasks & Reminders")
+        heading.setObjectName("InfoCardTitle")
+        header.addWidget(heading)
+        header.addStretch()
+
+        add_button = QPushButton("+ Add Task")
+        add_button.setObjectName("PrimaryButton")
+        add_button.clicked.connect(self._open_task_editor)
+        header.addWidget(add_button)
+        layout.addLayout(header)
+
+        stats_row = QHBoxLayout()
+        stats_row.setSpacing(12)
+        self.task_stat_labels = {}
+
+        for key, label in (
+            ("total", "Total"),
+            ("pending", "Pending"),
+            ("in_progress", "In Progress"),
+            ("completed", "Completed"),
+        ):
+            stat_card = QFrame()
+            stat_card.setObjectName("InfoCard")
+            stat_layout = QVBoxLayout(stat_card)
+            stat_layout.setContentsMargins(16, 12, 16, 12)
+
+            value_label = QLabel("0")
+            value_label.setObjectName("InfoCardTitle")
+            caption = QLabel(label)
+            caption.setObjectName("InfoCardSubtitle")
+
+            stat_layout.addWidget(value_label)
+            stat_layout.addWidget(caption)
+            stats_row.addWidget(stat_card)
+            self.task_stat_labels[key] = value_label
+
+        layout.addLayout(stats_row)
+
+        filter_row = QHBoxLayout()
+        filter_label = QLabel("Show:")
+        filter_label.setObjectName("MutedText")
+        filter_row.addWidget(filter_label)
+
+        self.task_filter = QComboBox()
+        self.task_filter.addItem("All tasks", None)
+        self.task_filter.addItem("Pending", "pending")
+        self.task_filter.addItem("In Progress", "in_progress")
+        self.task_filter.addItem("Completed", "completed")
+        self.task_filter.currentIndexChanged.connect(
+            lambda _index: self._refresh_tasks()
         )
-        layout.addWidget(card)
+        self.task_filter.setMaximumWidth(190)
+        filter_row.addWidget(self.task_filter)
+        filter_row.addStretch()
+        layout.addLayout(filter_row)
+
+        self.tasks_scroll = QScrollArea()
+        self.tasks_scroll.setWidgetResizable(True)
+        self.tasks_scroll.setFrameShape(QFrame.Shape.NoFrame)
+
+        self.tasks_content = QWidget()
+        self._tasks_layout = QVBoxLayout(self.tasks_content)
+        self._tasks_layout.setContentsMargins(2, 2, 2, 2)
+        self._tasks_layout.setSpacing(12)
+
+        self.tasks_scroll.setWidget(self.tasks_content)
+        layout.addWidget(self.tasks_scroll, 1)
+
+        self._refresh_tasks()
         return page
+
+    def _refresh_tasks(self):
+        if not hasattr(self, "_tasks_layout"):
+            return
+
+        while self._tasks_layout.count():
+            item = self._tasks_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+
+        all_tasks = self.task_service.list_tasks()
+        counts = {
+            "total": len(all_tasks),
+            "pending": sum(task["status"] == "pending" for task in all_tasks),
+            "in_progress": sum(task["status"] == "in_progress" for task in all_tasks),
+            "completed": sum(task["status"] == "completed" for task in all_tasks),
+        }
+
+        for key, value in counts.items():
+            self.task_stat_labels[key].setText(str(value))
+
+        selected_status = self.task_filter.currentData()
+        visible_tasks = (
+            self.task_service.list_tasks(status=selected_status)
+            if selected_status
+            else all_tasks
+        )
+
+        if not visible_tasks:
+            empty_label = QLabel(
+                "No tasks here yet. Select Add Task to create your first one."
+                if not selected_status
+                else "No tasks match this filter."
+            )
+            empty_label.setObjectName("MutedText")
+            empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            empty_label.setMinimumHeight(110)
+            self._tasks_layout.addWidget(empty_label)
+
+        for task in visible_tasks:
+            self._tasks_layout.addWidget(self._create_task_card(task))
+
+        self._tasks_layout.addStretch()
+
+    def _create_task_card(self, task):
+        card = QFrame()
+        card.setObjectName("InfoCard")
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(18, 14, 18, 14)
+        card_layout.setSpacing(9)
+
+        top_row = QHBoxLayout()
+        title = QLabel(task["title"])
+        title.setObjectName("InfoCardTitle")
+        title.setWordWrap(True)
+        top_row.addWidget(title, 1)
+
+        priority_label = QLabel(task["priority"].replace("_", " ").title())
+        priority_label.setObjectName("MutedText")
+        top_row.addWidget(priority_label)
+        card_layout.addLayout(top_row)
+
+        if task.get("description"):
+            details = QLabel(task["description"])
+            details.setObjectName("InfoCardSubtitle")
+            details.setWordWrap(True)
+            card_layout.addWidget(details)
+
+        due_text = (
+            f"Due: {task['due_date']}"
+            if task.get("due_date")
+            else "No due date"
+        )
+        due_label = QLabel(due_text)
+        due_label.setObjectName("InfoCardSubtitle")
+        card_layout.addWidget(due_label)
+
+        actions = QHBoxLayout()
+        status_combo = QComboBox()
+        for label, value in (
+            ("Pending", "pending"),
+            ("In Progress", "in_progress"),
+            ("Completed", "completed"),
+        ):
+            status_combo.addItem(label, value)
+
+        current_index = status_combo.findData(task["status"])
+        status_combo.setCurrentIndex(max(0, current_index))
+        status_combo.currentIndexChanged.connect(
+            lambda index, task_id=task["id"], combo=status_combo:
+                self._update_task_status(task_id, combo.itemData(index))
+        )
+        status_combo.setMaximumWidth(160)
+        actions.addWidget(status_combo)
+        actions.addStretch()
+
+        edit_button = QPushButton("Edit")
+        edit_button.setObjectName("SecondaryButton")
+        edit_button.clicked.connect(
+            lambda _checked=False, current_task=task:
+                self._open_task_editor(current_task)
+        )
+        actions.addWidget(edit_button)
+
+        delete_button = QPushButton("Delete")
+        delete_button.setObjectName("DangerButton")
+        delete_button.clicked.connect(
+            lambda _checked=False, task_id=task["id"]:
+                self._delete_task(task_id)
+        )
+        actions.addWidget(delete_button)
+
+        card_layout.addLayout(actions)
+        return card
+
+    def _open_task_editor(self, task=None):
+        from app.ui.task_dialog import TaskEditorDialog
+
+        dialog = TaskEditorDialog(self, task)
+        if not dialog.exec():
+            return
+
+        try:
+            values = dialog.get_values()
+            if task:
+                self.task_service.update_task(task["id"], **values)
+            else:
+                self.task_service.add_task(**values)
+            self._refresh_tasks()
+        except (ValueError, TypeError) as error:
+            QMessageBox.warning(self, "Task details", str(error))
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Task error",
+                f"Could not save the task.\n\n{error}",
+            )
+
+    def _update_task_status(self, task_id, status):
+        try:
+            self.task_service.update_task(task_id, status=status)
+            self._refresh_tasks()
+        except Exception as error:
+            QMessageBox.warning(
+                self,
+                "Task update",
+                f"Could not update the task status.\n\n{error}",
+            )
+            self._refresh_tasks()
+
+    def _delete_task(self, task_id):
+        answer = QMessageBox.question(
+            self,
+            "Delete task",
+            "Are you sure you want to delete this task?",
+            QMessageBox.StandardButton.Yes
+            | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        try:
+            self.task_service.delete_task(task_id)
+            self._refresh_tasks()
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Task error",
+                f"Could not delete the task.\n\n{error}",
+            )
+
 
     def _build_settings_page(self):
         page = QWidget()
