@@ -29,7 +29,9 @@ from app.services.command_service import CommandService
 from app.services.shortcut_service import ShortcutService
 from app.services.task_service import TaskService
 from app.services.system_service import SystemService
+from app.services.file_manager_service import FileManagerService
 from app.ui.system_page import SystemPage
+from app.ui.file_manager_page import FileManagerPage
 from app.ui.shortcut_dialog import ShortcutManagerDialog
 from app.ui.theme import APP_STYLE
 from app.ui.widgets import (
@@ -47,6 +49,7 @@ PAGES = [
     ("Chat", "Ask questions and give commands"),
     ("Tasks", "Notes, reminders and daily planning"),
     ("System", "Live system monitoring and controls"),
+    ("Files", "Browse, search and open files"),
     ("Settings", "Environment status and configuration"),
 ]
 
@@ -95,6 +98,7 @@ class MainWindow(QMainWindow):
         self.shortcut_service = ShortcutService(self.chat_storage.db_path)
         self.task_service = TaskService(self.chat_storage.db_path)
         self.system_service = SystemService()
+        self.file_manager_service = FileManagerService()
         self.ai_request_succeeded = False
         self._closing = False
         self._quick_actions_expanded = True
@@ -105,6 +109,7 @@ class MainWindow(QMainWindow):
         self._set_status("AI engine: ready", state="ready", sidebar_text="Interface online")
         self._setup_reminder_notifications()
         QApplication.instance().aboutToQuit.connect(self.system_page.stop_monitoring)
+        QApplication.instance().aboutToQuit.connect(self.file_manager_page.stop_search)
 
     # ---------- Building the interface ----------
 
@@ -131,6 +136,8 @@ class MainWindow(QMainWindow):
         self.pages.addWidget(self._build_tasks_page())
         self.system_page = SystemPage(self.system_service, self.application_service)
         self.pages.addWidget(self.system_page)
+        self.file_manager_page = FileManagerPage(self.file_manager_service)
+        self.pages.addWidget(self.file_manager_page)
         self.pages.addWidget(self._build_settings_page())
         workspace_layout.addWidget(self.pages, 1)
 
