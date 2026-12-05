@@ -1,5 +1,6 @@
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
+    QComboBox,
     QApplication,
     QFrame,
     QHBoxLayout,
@@ -13,6 +14,8 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QStyle,
+    QSystemTrayIcon,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -24,7 +27,7 @@ from app.services.application_service import ApplicationService
 from app.services.chat_storage import ChatStorage
 from app.services.command_service import CommandService
 from app.services.shortcut_service import ShortcutService
-from app.services.voice_worker import VoiceWorker
+from app.services.task_service import TaskService
 from app.ui.shortcut_dialog import ShortcutManagerDialog
 from app.ui.theme import APP_STYLE
 from app.ui.widgets import (
@@ -84,10 +87,10 @@ class MainWindow(QMainWindow):
         self.chat_storage = ChatStorage()
         self.current_conversation_id = None
         self.ai_worker = None
-        self.voice_worker = None
         self.command_service = CommandService()
         self.application_service = ApplicationService()
         self.shortcut_service = ShortcutService(self.chat_storage.db_path)
+        self.task_service = TaskService(self.chat_storage.db_path)
         self.ai_request_succeeded = False
         self._closing = False
         self._quick_actions_expanded = True
@@ -96,6 +99,7 @@ class MainWindow(QMainWindow):
         self._connect_signals()
         self._restore_latest_conversation()
         self._set_status("AI engine: ready", state="ready", sidebar_text="Interface online")
+        self._setup_reminder_notifications()
 
     # ---------- Building the interface ----------
 
@@ -302,19 +306,12 @@ class MainWindow(QMainWindow):
             "Ask something, run a command, or Shift+Enter for a new line..."
         )
 
-        self.mic_button = QPushButton("Mic")
-        self.mic_button.setObjectName("MicButton")
-        self.mic_button.setMinimumHeight(42)
-        self.mic_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.mic_button.setToolTip("Start voice input")
-
         self.send_button = QPushButton("Send  \u21B5")
         self.send_button.setObjectName("PrimaryButton")
         self.send_button.setMinimumHeight(42)
         self.send_button.setCursor(Qt.CursorShape.PointingHandCursor)
 
         composer_layout.addWidget(self.message_input, 1)
-        composer_layout.addWidget(self.mic_button)
         composer_layout.addWidget(self.send_button)
         layout.addWidget(self.composer)
 
@@ -495,7 +492,7 @@ class MainWindow(QMainWindow):
         )
 
     def _run_ai_shortcut(self, prompt):
-        if self.ai_worker is not None or self.voice_worker is not None:
+        if self.ai_worker is not None:
             return
 
         self.message_input.setText(prompt)
@@ -576,27 +573,304 @@ class MainWindow(QMainWindow):
             row.addWidget(label, 1)
             row.addWidget(value, 2)
             layout.addLayout(row)
-
         return card
-
     def _build_tasks_page(self):
         page = QWidget()
         layout = QVBoxLayout(page)
-        layout.setContentsMargins(40, 40, 40, 40)
-        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.setContentsMargins(40, 32, 40, 32)
+        layout.setSpacing(18)
 
-        card = self._build_info_card(
-            "Tasks & Reminders",
-            [
-                ("Status", "Planned for Phase 5"),
-                (
-                    "Scope",
-                    "Daily notes, reminders, and quick checklist tracking integrated with voice commands.",
-                ),
-            ],
+        header = QHBoxLayout()
+        heading = QLabel("Tasks & Reminders")
+        heading.setObjectName("InfoCardTitle")
+        header.addWidget(heading)
+        header.addStretch()
+
+        add_button = QPushButton("+ Add Task")
+        add_button.setObjectName("PrimaryButton")
+        add_button.clicked.connect(self._open_task_editor)
+        header.addWidget(add_button)
+        layout.addLayout(header)
+
+        stats_row = QHBoxLayout()
+        stats_row.setSpacing(12)
+        self.task_stat_labels = {}
+
+        for key, label in (
+            ("total", "Total"),
+            ("pending", "Pending"),
+            ("in_progress", "In Progress"),
+            ("completed", "Completed"),
+        ):
+            stat_card = QFrame()
+            stat_card.setObjectName("InfoCard")
+            stat_layout = QVBoxLayout(stat_card)
+            stat_layout.setContentsMargins(16, 12, 16, 12)
+
+            value_label = QLabel("0")
+            value_label.setObjectName("InfoCardTitle")
+            caption = QLabel(label)
+            caption.setObjectName("InfoCardSubtitle")
+
+            stat_layout.addWidget(value_label)
+            stat_layout.addWidget(caption)
+            stats_row.addWidget(stat_card)
+            self.task_stat_labels[key] = value_label
+
+        layout.addLayout(stats_row)
+
+        filter_row = QHBoxLayout()
+        filter_label = QLabel("Show:")
+        filter_label.setObjectName("MutedText")
+        filter_row.addWidget(filter_label)
+
+        self.task_filter = QComboBox()
+        self.task_filter.addItem("All tasks", None)
+        self.task_filter.addItem("Pending", "pending")
+        self.task_filter.addItem("In Progress", "in_progress")
+        self.task_filter.addItem("Completed", "completed")
+        self.task_filter.currentIndexChanged.connect(
+            lambda _index: self._refresh_tasks()
         )
-        layout.addWidget(card)
+        self.task_filter.setMaximumWidth(190)
+        filter_row.addWidget(self.task_filter)
+        filter_row.addStretch()
+        layout.addLayout(filter_row)
+
+        self.tasks_scroll = QScrollArea()
+        self.tasks_scroll.setWidgetResizable(True)
+        self.tasks_scroll.setFrameShape(QFrame.Shape.NoFrame)
+
+        self.tasks_content = QWidget()
+        self._tasks_layout = QVBoxLayout(self.tasks_content)
+        self._tasks_layout.setContentsMargins(2, 2, 2, 2)
+        self._tasks_layout.setSpacing(12)
+
+        self.tasks_scroll.setWidget(self.tasks_content)
+        layout.addWidget(self.tasks_scroll, 1)
+
+        self._refresh_tasks()
         return page
+
+    def _refresh_tasks(self):
+        if not hasattr(self, "_tasks_layout"):
+            return
+
+        while self._tasks_layout.count():
+            item = self._tasks_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+
+        all_tasks = self.task_service.list_tasks()
+        counts = {
+            "total": len(all_tasks),
+            "pending": sum(task["status"] == "pending" for task in all_tasks),
+            "in_progress": sum(task["status"] == "in_progress" for task in all_tasks),
+            "completed": sum(task["status"] == "completed" for task in all_tasks),
+        }
+
+        for key, value in counts.items():
+            self.task_stat_labels[key].setText(str(value))
+
+        selected_status = self.task_filter.currentData()
+        visible_tasks = (
+            self.task_service.list_tasks(status=selected_status)
+            if selected_status
+            else all_tasks
+        )
+
+        if not visible_tasks:
+            empty_label = QLabel(
+                "No tasks here yet. Select Add Task to create your first one."
+                if not selected_status
+                else "No tasks match this filter."
+            )
+            empty_label.setObjectName("MutedText")
+            empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            empty_label.setMinimumHeight(110)
+            self._tasks_layout.addWidget(empty_label)
+
+        for task in visible_tasks:
+            self._tasks_layout.addWidget(self._create_task_card(task))
+
+        self._tasks_layout.addStretch()
+
+    def _create_task_card(self, task):
+        card = QFrame()
+        card.setObjectName("InfoCard")
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(18, 14, 18, 14)
+        card_layout.setSpacing(9)
+
+        top_row = QHBoxLayout()
+        title = QLabel(task["title"])
+        title.setObjectName("InfoCardTitle")
+        title.setWordWrap(True)
+        top_row.addWidget(title, 1)
+
+        priority_label = QLabel(task["priority"].replace("_", " ").title())
+        priority_label.setObjectName("MutedText")
+        top_row.addWidget(priority_label)
+        card_layout.addLayout(top_row)
+
+        if task.get("description"):
+            details = QLabel(task["description"])
+            details.setObjectName("InfoCardSubtitle")
+            details.setWordWrap(True)
+            card_layout.addWidget(details)
+
+        due_text = (
+            f"Due: {task['due_date']}"
+            if task.get("due_date")
+            else "No due date"
+        )
+        due_label = QLabel(due_text)
+        due_label.setObjectName("InfoCardSubtitle")
+        card_layout.addWidget(due_label)
+
+        actions = QHBoxLayout()
+        status_combo = QComboBox()
+        for label, value in (
+            ("Pending", "pending"),
+            ("In Progress", "in_progress"),
+            ("Completed", "completed"),
+        ):
+            status_combo.addItem(label, value)
+
+        current_index = status_combo.findData(task["status"])
+        status_combo.setCurrentIndex(max(0, current_index))
+        status_combo.currentIndexChanged.connect(
+            lambda index, task_id=task["id"], combo=status_combo:
+                self._update_task_status(task_id, combo.itemData(index))
+        )
+        status_combo.setMaximumWidth(160)
+        actions.addWidget(status_combo)
+        actions.addStretch()
+
+        edit_button = QPushButton("Edit")
+        edit_button.setObjectName("SecondaryButton")
+        edit_button.clicked.connect(
+            lambda _checked=False, current_task=task:
+                self._open_task_editor(current_task)
+        )
+        actions.addWidget(edit_button)
+
+        delete_button = QPushButton("Delete")
+        delete_button.setObjectName("DangerButton")
+        delete_button.clicked.connect(
+            lambda _checked=False, task_id=task["id"]:
+                self._delete_task(task_id)
+        )
+        actions.addWidget(delete_button)
+
+        card_layout.addLayout(actions)
+        return card
+
+    def _setup_reminder_notifications(self):
+        self.reminder_tray = None
+
+        if QSystemTrayIcon.isSystemTrayAvailable():
+            tray_icon = QApplication.style().standardIcon(
+                QStyle.StandardPixmap.SP_ComputerIcon
+            )
+            self.reminder_tray = QSystemTrayIcon(tray_icon, self)
+            self.reminder_tray.setToolTip("JARVIS task reminders")
+            self.reminder_tray.show()
+
+        self.reminder_timer = QTimer(self)
+        self.reminder_timer.setInterval(30_000)
+        self.reminder_timer.timeout.connect(self._check_due_reminders)
+        self.reminder_timer.start()
+
+        QTimer.singleShot(0, self._check_due_reminders)
+
+    def _check_due_reminders(self):
+        try:
+            reminders = self.task_service.claim_due_reminders()
+        except Exception as error:
+            self.statusBar().showMessage(
+                f"Reminder check failed: {error}",
+                10000,
+            )
+            return
+
+        for reminder in reminders:
+            title = reminder["title"]
+            description = reminder.get("description", "").strip()
+            message = description or "You have a task waiting for you."
+
+            if self.reminder_tray is not None:
+                self.reminder_tray.showMessage(
+                    "JARVIS reminder",
+                    f"{title}\n{message}",
+                    QSystemTrayIcon.MessageIcon.Information,
+                    10000,
+                )
+            else:
+                QMessageBox.information(
+                    self,
+                    "JARVIS reminder",
+                    f"{title}\n\n{message}",
+                )
+
+    def _open_task_editor(self, task=None):
+        from app.ui.task_dialog import TaskEditorDialog
+
+        dialog = TaskEditorDialog(self, task)
+        if not dialog.exec():
+            return
+
+        try:
+            values = dialog.get_values()
+            if task:
+                self.task_service.update_task(task["id"], **values)
+            else:
+                self.task_service.add_task(**values)
+            self._refresh_tasks()
+        except (ValueError, TypeError) as error:
+            QMessageBox.warning(self, "Task details", str(error))
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Task error",
+                f"Could not save the task.\n\n{error}",
+            )
+
+    def _update_task_status(self, task_id, status):
+        try:
+            self.task_service.update_task(task_id, status=status)
+            self._refresh_tasks()
+        except Exception as error:
+            QMessageBox.warning(
+                self,
+                "Task update",
+                f"Could not update the task status.\n\n{error}",
+            )
+            self._refresh_tasks()
+
+    def _delete_task(self, task_id):
+        answer = QMessageBox.question(
+            self,
+            "Delete task",
+            "Are you sure you want to delete this task?",
+            QMessageBox.StandardButton.Yes
+            | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        try:
+            self.task_service.delete_task(task_id)
+            self._refresh_tasks()
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Task error",
+                f"Could not delete the task.\n\n{error}",
+            )
+
 
     def _build_settings_page(self):
         page = QWidget()
@@ -637,15 +911,6 @@ class MainWindow(QMainWindow):
         )
         layout.addWidget(ai_card)
 
-        voice_card = self._build_info_card(
-            "VOICE INPUT",
-            [
-                ("Recognition Engine", "Offline Vosk"),
-                ("Input Mode", "Background microphone"),
-                ("Status", "Available when microphone is enabled"),
-            ],
-        )
-        layout.addWidget(voice_card)
 
         storage_card = self._build_info_card(
             "LOCAL STORAGE",
@@ -688,7 +953,6 @@ class MainWindow(QMainWindow):
         self.sidebar_toggle_button.clicked.connect(self._toggle_sidebar)
         self.new_chat_button.clicked.connect(self._new_chat)
         self.send_button.clicked.connect(self._send_message)
-        self.mic_button.clicked.connect(self._toggle_voice_input)
         self.quick_toggle_button.clicked.connect(self._toggle_quick_actions)
         self.manage_shortcuts_button.clicked.connect(
             self._open_shortcut_manager
@@ -751,11 +1015,11 @@ class MainWindow(QMainWindow):
         self.history_list.setCurrentRow(active_row)
         self.history_list.blockSignals(False)
         self.history_list.setEnabled(
-            self.ai_worker is None and self.voice_worker is None
+            self.ai_worker is None
         )
 
     def _open_conversation_item(self, item):
-        if self.ai_worker is not None or self.voice_worker is not None:
+        if self.ai_worker is not None:
             return
 
         conversation_id = item.data(Qt.ItemDataRole.UserRole)
@@ -771,7 +1035,7 @@ class MainWindow(QMainWindow):
         self._navigate(0)
 
     def _open_history_context_menu(self, position):
-        if self.ai_worker is not None or self.voice_worker is not None:
+        if self.ai_worker is not None:
             return
 
         item = self.history_list.itemAt(position)
@@ -1012,7 +1276,6 @@ class MainWindow(QMainWindow):
             if self.ai_worker is not None
             else "Send message"
         )
-        self.mic_button.setEnabled(not busy)
         self.message_input.setEnabled(not busy)
         self.new_chat_button.setEnabled(not busy)
         self.history_list.setEnabled(not busy)
@@ -1042,7 +1305,7 @@ class MainWindow(QMainWindow):
         if not text:
             return
 
-        if self.ai_worker is not None or self.voice_worker is not None:
+        if self.ai_worker is not None:
             return
 
         command = self.command_service.parse(text)
@@ -1112,11 +1375,7 @@ class MainWindow(QMainWindow):
         self.ai_worker.start()
 
     def _regenerate_response(self):
-        if (
-            self.ai_worker is not None
-            or self.voice_worker is not None
-            or self._closing
-        ):
+        if self.ai_worker is not None or self._closing:
             return
 
         if len(self.chat_history) < 2:
@@ -1261,8 +1520,7 @@ class MainWindow(QMainWindow):
             self.ai_worker = None
 
         if self._closing:
-            if self.voice_worker is None or not self.voice_worker.isRunning():
-                self.close()
+            self.close()
             return
 
         self._set_busy_controls(False)
@@ -1282,130 +1540,13 @@ class MainWindow(QMainWindow):
 
         self.message_input.setFocus()
 
-    def _toggle_voice_input(self):
-        if self._closing or self.ai_worker is not None:
-            return
 
-        if self.voice_worker is not None:
-            if self.voice_worker.isRunning():
-                self.voice_worker.stop()
-                self.mic_button.setText("Stopping...")
-                self.mic_button.setEnabled(False)
-                self._set_status(
-                    "Voice input: stopping...",
-                    state="busy",
-                    sidebar_text="Stopping mic",
-                )
-            return
 
-        self.voice_worker = VoiceWorker(parent=self)
-        self.voice_worker.listening_started.connect(
-            self._on_voice_listening_started
-        )
-        self.voice_worker.transcription_ready.connect(
-            self._handle_voice_transcription
-        )
-        self.voice_worker.error_occurred.connect(
-            self._handle_voice_error
-        )
-        self.voice_worker.finished.connect(
-            self._on_voice_worker_finished
-        )
 
-        self.send_button.setEnabled(False)
-        self.message_input.setEnabled(False)
-        self.new_chat_button.setEnabled(False)
-        self.history_list.setEnabled(False)
 
-        self.mic_button.setText("Stop")
-        self.mic_button.setProperty("recording", True)
-        self._repolish(self.mic_button)
-        self.mic_button.setToolTip("Stop voice recording")
-        self._set_status(
-            "Voice input: starting...",
-            state="listening",
-            sidebar_text="Starting microphone",
-        )
-        self.voice_worker.start()
-
-    def _on_voice_listening_started(self):
-        self._set_status(
-            "Voice input: listening...",
-            state="listening",
-            sidebar_text="Listening...",
-        )
-
-    def _handle_voice_transcription(self, text):
-        transcription = text.strip() if isinstance(text, str) else ""
-
-        if not transcription:
-            self._set_status(
-                "Voice input: no speech detected",
-                state="ready",
-                sidebar_text="Interface online",
-            )
-            return
-
-        self.message_input.setText(transcription)
-
-        command = self.command_service.parse(transcription)
-
-        if command is not None:
-            result = self.application_service.launch(
-                command["application"]
-            )
-            self._set_status(
-                "Voice command: " + result["message"],
-                state="ready" if result["success"] else "error",
-                sidebar_text="Interface online",
-            )
-            return
-
-        self._set_status(
-            "Voice input: transcription ready",
-            state="ready",
-            sidebar_text="Interface online",
-        )
-
-    def _handle_voice_error(self, error):
-        print("JARVIS voice error:", error)
-        self._set_status(
-            "Voice input: microphone issue",
-            state="error",
-            sidebar_text="Microphone issue",
-        )
-
-    def _on_voice_worker_finished(self):
-        if self.voice_worker is not None:
-            self.voice_worker.deleteLater()
-            self.voice_worker = None
-
-        if self._closing:
-            if self.ai_worker is None or not self.ai_worker.isRunning():
-                self.close()
-            return
-
-        self.mic_button.setText("Mic")
-        self.mic_button.setProperty("recording", False)
-        self._repolish(self.mic_button)
-        self.mic_button.setToolTip("Start voice input")
-        self._set_busy_controls(False)
-
-        if self.connection_status.text() in (
-            "Voice input: starting...",
-            "Voice input: stopping...",
-            "Voice input: listening...",
-        ):
-            self._set_status(
-                "AI engine: connected",
-                state="ready",
-                sidebar_text="Interface online",
-            )
-
-        self.message_input.setFocus()
 
     def _new_chat(self):
-        if self.ai_worker is not None or self.voice_worker is not None:
+        if self.ai_worker is not None:
             return
 
         try:
@@ -1433,16 +1574,9 @@ class MainWindow(QMainWindow):
         ai_running = (
             self.ai_worker is not None and self.ai_worker.isRunning()
         )
-        voice_running = (
-            self.voice_worker is not None and self.voice_worker.isRunning()
-        )
-
-        if ai_running or voice_running:
+        if ai_running:
             self._closing = True
             self._set_busy_controls(True)
-
-            if voice_running:
-                self.voice_worker.stop()
 
             self._set_status(
                 "JARVIS: finishing background tasks...",
@@ -1451,5 +1585,11 @@ class MainWindow(QMainWindow):
             )
             event.ignore()
             return
+
+        if hasattr(self, "reminder_timer"):
+            self.reminder_timer.stop()
+
+        if self.reminder_tray is not None:
+            self.reminder_tray.hide()
 
         event.accept()

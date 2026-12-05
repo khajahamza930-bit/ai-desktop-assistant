@@ -1,6 +1,3 @@
 PySide6
 python-dotenv
 groq
-sounddevice
-pyttsx3
-vosk
