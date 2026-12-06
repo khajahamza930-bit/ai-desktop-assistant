@@ -69,7 +69,7 @@ class ShortcutEditorDialog(QDialog):
 
         self.prompt_input = QPlainTextEdit()
         self.prompt_input.setPlaceholderText(
-            "Write the instructions JARVIS should follow..."
+            "Write the instructions NXT should follow..."
         )
         self.prompt_input.setMaximumHeight(130)
         self.form.addRow("AI prompt", self.prompt_input)
@@ -164,7 +164,7 @@ class ShortcutManagerDialog(QDialog):
         self.shortcut_service = shortcut_service
         self.shortcuts_changed = False
 
-        self.setWindowTitle("JARVIS - Manage Shortcuts")
+        self.setWindowTitle("NXT - Manage Shortcuts")
         self.resize(540, 520)
         self.setMinimumSize(460, 400)
 
@@ -178,7 +178,7 @@ class ShortcutManagerDialog(QDialog):
 
         description = QLabel(
             "Your shortcuts are saved locally and remain available "
-            "after restarting JARVIS."
+            "after restarting NXT."
         )
         description.setObjectName("DialogDescription")
         description.setWordWrap(True)

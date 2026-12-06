@@ -7,7 +7,7 @@ from app.ui.main_window import MainWindow
 
 def main():
     application = QApplication(sys.argv)
-    application.setApplicationName("JARVIS AI Assistant")
+    application.setApplicationName("NXT AI Assistant")
 
     window = MainWindow()
     window.show()

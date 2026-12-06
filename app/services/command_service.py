@@ -89,14 +89,14 @@ class CommandService:
         "please", "kindly", "can", "could", "would",
         "you", "for", "me", "the", "my",
         "i", "need", "want", "to", "just",
-        "let", "s", "hey", "jarvis",
+        "let", "s", "hey", "nxt", "jarvis",
         "कृपया", "जरा",
     }
 
     def _normalize(self, text):
         text = text.strip().lower()
         text = re.sub(
-            r"^(jarvis|जार्विस)\s*[,;:!?-]*\s*",
+            r"^(nxt|jarvis|जार्विस)\s*[,;:!?-]*\s*",
             "",
             text,
         )

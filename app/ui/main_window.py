@@ -28,6 +28,10 @@ from app.services.chat_storage import ChatStorage
 from app.services.command_service import CommandService
 from app.services.shortcut_service import ShortcutService
 from app.services.task_service import TaskService
+from app.services.system_service import SystemService
+from app.services.file_manager_service import FileManagerService
+from app.ui.system_page import SystemPage
+from app.ui.file_manager_page import FileManagerPage
 from app.ui.shortcut_dialog import ShortcutManagerDialog
 from app.ui.theme import APP_STYLE
 from app.ui.widgets import (
@@ -38,12 +42,14 @@ from app.ui.widgets import (
     ThinkingBubble,
 )
 
-APP_NAME = "JARVIS"
+APP_NAME = "NXT"
 
 # (page name, small text under the title)
 PAGES = [
     ("Chat", "Ask questions and give commands"),
     ("Tasks", "Notes, reminders and daily planning"),
+    ("System", "Live system monitoring and controls"),
+    ("Files", "Browse, search and open files"),
     ("Settings", "Environment status and configuration"),
 ]
 
@@ -91,6 +97,8 @@ class MainWindow(QMainWindow):
         self.application_service = ApplicationService()
         self.shortcut_service = ShortcutService(self.chat_storage.db_path)
         self.task_service = TaskService(self.chat_storage.db_path)
+        self.system_service = SystemService()
+        self.file_manager_service = FileManagerService()
         self.ai_request_succeeded = False
         self._closing = False
         self._quick_actions_expanded = True
@@ -100,6 +108,8 @@ class MainWindow(QMainWindow):
         self._restore_latest_conversation()
         self._set_status("AI engine: ready", state="ready", sidebar_text="Interface online")
         self._setup_reminder_notifications()
+        QApplication.instance().aboutToQuit.connect(self.system_page.stop_monitoring)
+        QApplication.instance().aboutToQuit.connect(self.file_manager_page.stop_search)
 
     # ---------- Building the interface ----------
 
@@ -124,6 +134,10 @@ class MainWindow(QMainWindow):
         self.pages = QStackedWidget()
         self.pages.addWidget(self._build_chat_page())
         self.pages.addWidget(self._build_tasks_page())
+        self.system_page = SystemPage(self.system_service, self.application_service)
+        self.pages.addWidget(self.system_page)
+        self.file_manager_page = FileManagerPage(self.file_manager_service)
+        self.pages.addWidget(self.file_manager_page)
         self.pages.addWidget(self._build_settings_page())
         workspace_layout.addWidget(self.pages, 1)
 
@@ -775,7 +789,7 @@ class MainWindow(QMainWindow):
                 QStyle.StandardPixmap.SP_ComputerIcon
             )
             self.reminder_tray = QSystemTrayIcon(tray_icon, self)
-            self.reminder_tray.setToolTip("JARVIS task reminders")
+            self.reminder_tray.setToolTip("NXT task reminders")
             self.reminder_tray.show()
 
         self.reminder_timer = QTimer(self)
@@ -802,7 +816,7 @@ class MainWindow(QMainWindow):
 
             if self.reminder_tray is not None:
                 self.reminder_tray.showMessage(
-                    "JARVIS reminder",
+                    "NXT reminder",
                     f"{title}\n{message}",
                     QSystemTrayIcon.MessageIcon.Information,
                     10000,
@@ -810,7 +824,7 @@ class MainWindow(QMainWindow):
             else:
                 QMessageBox.information(
                     self,
-                    "JARVIS reminder",
+                    "NXT reminder",
                     f"{title}\n\n{message}",
                 )
 
@@ -884,7 +898,7 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(12, 12, 12, 12)
         layout.setSpacing(18)
 
-        heading = QLabel("JARVIS Configuration")
+        heading = QLabel("NXT Configuration")
         heading.setObjectName("InfoCardTitle")
         layout.addWidget(heading)
 
@@ -925,7 +939,7 @@ class MainWindow(QMainWindow):
         actions_card = self._build_info_card(
             "APPLICATION",
             [
-                ("Assistant", "JARVIS Desktop Assistant"),
+                ("Assistant", "NXT Desktop Assistant"),
                 ("Interface", "Dark desktop interface"),
                 ("Configuration", "Local environment settings"),
             ],
@@ -1331,7 +1345,7 @@ class MainWindow(QMainWindow):
                 text,
             )
         except Exception as error:
-            print("JARVIS storage error:", error)
+            print("NXT storage error:", error)
             self._set_status("Chat storage issue", state="error")
             return
 
@@ -1441,7 +1455,7 @@ class MainWindow(QMainWindow):
                     reply,
                 )
             except Exception as error:
-                print("JARVIS storage error:", error)
+                print("NXT storage error:", error)
 
             if self.chat_history and self.chat_history[-1]["role"] == "assistant":
                 self.chat_history[-1]["text"] = reply
@@ -1477,7 +1491,7 @@ class MainWindow(QMainWindow):
                     reply,
                 )
             except Exception as error:
-                print("JARVIS storage error:", error)
+                print("NXT storage error:", error)
 
         self._refresh_conversation_list()
         self.ai_request_succeeded = True
@@ -1492,7 +1506,7 @@ class MainWindow(QMainWindow):
         self._handle_ai_response(result["message"])
 
     def _handle_ai_error(self, error):
-        print("JARVIS AI error:", error)
+        print("NXT AI error:", error)
         self._remove_thinking_indicator()
 
         self._add_message(
@@ -1552,7 +1566,7 @@ class MainWindow(QMainWindow):
         try:
             new_conversation_id = self.chat_storage.create_conversation()
         except Exception as error:
-            print("JARVIS storage error:", error)
+            print("NXT storage error:", error)
             self._set_status("Chat storage issue", state="error")
             return
 
@@ -1579,7 +1593,7 @@ class MainWindow(QMainWindow):
             self._set_busy_controls(True)
 
             self._set_status(
-                "JARVIS: finishing background tasks...",
+                "NXT: finishing background tasks...",
                 state="busy",
                 sidebar_text="Closing...",
             )
