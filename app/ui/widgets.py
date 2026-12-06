@@ -181,7 +181,7 @@ class MessageRow(QWidget):
         self,
         text,
         is_user,
-        app_name="JARVIS",
+        app_name="NXT",
         timestamp=None,
         parent=None,
         on_regenerate=None,
@@ -332,7 +332,7 @@ class MessageRow(QWidget):
 class ThinkingBubble(QWidget):
     """Animated typing indicator shown while waiting for the AI response."""
 
-    def __init__(self, app_name="JARVIS", parent=None):
+    def __init__(self, app_name="NXT", parent=None):
         super().__init__(parent)
         self._dots = 1
 
