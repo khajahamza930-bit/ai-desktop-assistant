@@ -1,11 +1,12 @@
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QThread, Qt, Signal
+from PySide6.QtCore import QFileInfo, QThread, Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QFileDialog,
+    QFileIconProvider,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -21,6 +22,24 @@ from PySide6.QtWidgets import (
 )
 
 from app.services.file_manager_service import FileManagerService
+
+
+class SortableFileItem(QTreeWidgetItem):
+    """Tree item that sorts using the underlying file values."""
+
+    def __lt__(self, other):
+        tree = self.treeWidget()
+        column = tree.sortColumn()
+
+        left_group, left_value = self.sort_values[column]
+        right_group, right_value = other.sort_values[column]
+
+        if left_group != right_group:
+            if tree.header().sortIndicatorOrder() == Qt.SortOrder.DescendingOrder:
+                return left_group > right_group
+            return left_group < right_group
+
+        return left_value < right_value
 
 
 class FileSearchWorker(QThread):
@@ -53,6 +72,7 @@ class FileManagerPage(QWidget):
         self.service = service or FileManagerService()
         self.current_path = None
         self.search_worker = None
+        self.icon_provider = QFileIconProvider()
 
         self._build_ui()
         self._connect_signals()
@@ -141,6 +161,7 @@ class FileManagerPage(QWidget):
         self.file_tree.setSelectionMode(
             QTreeWidget.SelectionMode.SingleSelection
         )
+        self.file_tree.setSortingEnabled(True)
         self.file_tree.header().setSectionResizeMode(
             0, QHeaderView.ResizeMode.Stretch
         )
@@ -233,12 +254,31 @@ class FileManagerPage(QWidget):
             except (OSError, OverflowError, ValueError):
                 modified = ""
 
-            item = QTreeWidgetItem([
+            item = SortableFileItem([
                 entry["name"],
                 item_type,
                 size,
                 modified,
             ])
+            item.sort_values = [
+                (not is_directory, entry["name"].casefold()),
+                (not is_directory, item_type.casefold()),
+                (
+                    not is_directory,
+                    entry["name"].casefold()
+                    if is_directory
+                    else int(entry["size"] or 0),
+                ),
+                (
+                    not is_directory,
+                    entry["name"].casefold()
+                    if is_directory
+                    else float(entry["modified"]),
+                ),
+            ]
+            item.setIcon(
+                0, self.icon_provider.icon(QFileInfo(entry["path"]))
+            )
             item.setData(
                 0, Qt.ItemDataRole.UserRole, entry["path"]
             )
