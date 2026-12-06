@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QMenu,
     QPushButton,
     QTreeWidget,
     QTreeWidgetItem,
@@ -195,7 +196,56 @@ class FileManagerPage(QWidget):
         self.preview_button.clicked.connect(self.preview_selected)
         self.properties_button.clicked.connect(self.show_selected_properties)
         self.file_tree.itemDoubleClicked.connect(self.open_selected_item)
+        self.file_tree.setContextMenuPolicy(
+            Qt.ContextMenuPolicy.CustomContextMenu
+        )
+        self.file_tree.customContextMenuRequested.connect(
+            self._show_context_menu
+        )
         self.drive_selector.activated.connect(self._select_drive)
+
+    def _create_context_menu(self, item):
+        menu = QMenu(self)
+
+        def add_action(label, callback):
+            action = menu.addAction(label)
+            action.triggered.connect(callback)
+            return action
+
+        add_action("Create Folder", self.create_folder)
+        add_action("Refresh", self.refresh)
+
+        if item is not None:
+            menu.addSeparator()
+            add_action(
+                "Open",
+                lambda checked=False: self.open_selected_item(item, 0),
+            )
+            preview_action = add_action("Preview", self.preview_selected)
+            is_directory = bool(
+                item.data(0, Qt.ItemDataRole.UserRole + 1)
+            )
+            preview_action.setEnabled(not is_directory)
+            add_action("Properties", self.show_selected_properties)
+            menu.addSeparator()
+            add_action("Rename", self.rename_selected)
+            add_action("Copy", self.copy_selected)
+            add_action("Move", self.move_selected)
+            add_action("Delete", self.delete_selected)
+
+        return menu
+
+    def _show_context_menu(self, position):
+        item = self.file_tree.itemAt(position)
+
+        if item is not None:
+            self.file_tree.setCurrentItem(item)
+        else:
+            self.file_tree.clearSelection()
+            self.file_tree.setCurrentItem(None)
+
+        menu = self._create_context_menu(item)
+        menu.exec(self.file_tree.viewport().mapToGlobal(position))
 
     def _load_initial_location(self):
         home = Path.home()
