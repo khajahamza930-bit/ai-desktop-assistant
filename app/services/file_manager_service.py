@@ -1,13 +1,168 @@
+from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 import os
 import shutil
+import sqlite3
 import string
 
 
+DEFAULT_DATABASE = (
+    Path(__file__).resolve().parents[2] / "data" / "jarvis.db"
+)
+
+
 class FileManagerService:
-    """Read-only filesystem browsing and search helpers for JARVIS."""
+    """Filesystem browsing, search, and favorite-folder helpers."""
 
     MAX_SEARCH_RESULTS = 200
+    MAX_RECENT_VISITS = 10
+
+    def __init__(self, db_path=None):
+        self.db_path = Path(db_path) if db_path else DEFAULT_DATABASE
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.initialize_favorites()
+        self.initialize_recent_visits()
+
+
+    @contextmanager
+    def _connection(self):
+        connection = sqlite3.connect(str(self.db_path), timeout=10)
+
+        try:
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def initialize_favorites(self):
+        with self._connection() as connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS file_manager_favorites (
+                    path TEXT PRIMARY KEY COLLATE NOCASE,
+                    name TEXT NOT NULL,
+                    added_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+            """)
+
+    def list_favorites(self):
+        with self._connection() as connection:
+            connection.row_factory = sqlite3.Row
+            rows = connection.execute("""
+                SELECT path, name, added_at
+                FROM file_manager_favorites
+                ORDER BY name COLLATE NOCASE ASC
+            """).fetchall()
+
+        return [dict(row) for row in rows]
+
+    def add_favorite(self, path):
+        target = Path(path).expanduser()
+
+        if not target.exists():
+            raise FileNotFoundError(f"Folder does not exist: {target}")
+        if not target.is_dir():
+            raise NotADirectoryError(f"Not a folder: {target}")
+
+        target = target.resolve()
+
+        with self._connection() as connection:
+            cursor = connection.execute("""
+                INSERT OR IGNORE INTO file_manager_favorites (path, name)
+                VALUES (?, ?)
+            """, (str(target), target.name or str(target)))
+
+            if cursor.rowcount == 0:
+                raise ValueError("This folder is already in Favorites.")
+
+        return str(target)
+
+    def remove_favorite(self, path):
+        if not isinstance(path, str) or not path.strip():
+            raise ValueError("Invalid favorite folder.")
+
+        with self._connection() as connection:
+            cursor = connection.execute(
+                "DELETE FROM file_manager_favorites WHERE path = ?",
+                (path,),
+            )
+
+            if cursor.rowcount == 0:
+                raise ValueError("Favorite folder was not found.")
+
+        return True
+
+
+    def initialize_recent_visits(self):
+        with self._connection() as connection:
+            connection.execute("""
+                CREATE TABLE IF NOT EXISTS file_manager_recent_visits (
+                    path TEXT PRIMARY KEY COLLATE NOCASE,
+                    name TEXT NOT NULL,
+                    visited_at TEXT NOT NULL
+                )
+            """)
+
+    def list_recent_visits(self):
+        with self._connection() as connection:
+            connection.row_factory = sqlite3.Row
+            rows = connection.execute("""
+                SELECT path, name, visited_at
+                FROM file_manager_recent_visits
+                ORDER BY visited_at DESC
+            """).fetchall()
+
+            valid_rows = []
+            stale_paths = []
+
+            for row in rows:
+                if Path(row["path"]).is_dir():
+                    valid_rows.append(dict(row))
+                else:
+                    stale_paths.append((row["path"],))
+
+            if stale_paths:
+                connection.executemany(
+                    "DELETE FROM file_manager_recent_visits WHERE path = ?",
+                    stale_paths,
+                )
+
+        return valid_rows
+
+    def record_recent_visit(self, path):
+        target = Path(path).expanduser()
+
+        if not target.exists():
+            raise FileNotFoundError(f"Folder does not exist: {target}")
+        if not target.is_dir():
+            raise NotADirectoryError(f"Not a folder: {target}")
+
+        target = target.resolve()
+        visited_at = datetime.now().isoformat(timespec="microseconds")
+
+        with self._connection() as connection:
+            connection.execute("""
+                INSERT INTO file_manager_recent_visits (path, name, visited_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(path) DO UPDATE SET
+                    name = excluded.name,
+                    visited_at = excluded.visited_at
+            """, (str(target), target.name or str(target), visited_at))
+
+            connection.execute("""
+                DELETE FROM file_manager_recent_visits
+                WHERE path NOT IN (
+                    SELECT path
+                    FROM file_manager_recent_visits
+                    ORDER BY visited_at DESC
+                    LIMIT ?
+                )
+            """, (self.MAX_RECENT_VISITS,))
+
+        return str(target)
 
     def get_drives(self):
         if os.name == "nt":

@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QFileIconProvider,
+    QFrame,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -14,6 +15,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QMenu,
     QPushButton,
+    QScrollArea,
     QTreeWidget,
     QTreeWidgetItem,
     QTextEdit,
@@ -77,6 +79,8 @@ class FileManagerPage(QWidget):
 
         self._build_ui()
         self._connect_signals()
+        self._refresh_favorites()
+        self._refresh_recent_visits()
         self._load_initial_location()
 
     def _build_ui(self):
@@ -113,6 +117,65 @@ class FileManagerPage(QWidget):
         navigation.addWidget(self.up_button)
         navigation.addWidget(self.refresh_button)
         layout.addLayout(navigation)
+
+        self.breadcrumb_scroll = QScrollArea()
+        self.breadcrumb_scroll.setWidgetResizable(True)
+        self.breadcrumb_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.breadcrumb_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAsNeeded
+        )
+        self.breadcrumb_scroll.setVerticalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.breadcrumb_scroll.setFixedHeight(38)
+
+        self.breadcrumb_widget = QWidget()
+        self.breadcrumb_layout = QHBoxLayout(self.breadcrumb_widget)
+        self.breadcrumb_layout.setContentsMargins(0, 0, 0, 0)
+        self.breadcrumb_layout.setSpacing(5)
+        self.breadcrumb_layout.addStretch(1)
+
+        self.breadcrumb_scroll.setWidget(self.breadcrumb_widget)
+        layout.addWidget(self.breadcrumb_scroll)
+
+        favorites_row = QHBoxLayout()
+        favorites_row.setSpacing(8)
+
+        favorites_label = QLabel("Favorites")
+        favorites_label.setObjectName("MutedText")
+
+        self.favorites_combo = QComboBox()
+        self.favorites_combo.setMinimumWidth(180)
+        self.favorites_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.favorites_combo.setMinimumContentsLength(24)
+
+        self.add_favorite_button = QPushButton("Add Favorite")
+        self.remove_favorite_button = QPushButton("Remove Favorite")
+
+        favorites_row.addWidget(favorites_label)
+        favorites_row.addWidget(self.favorites_combo, 1)
+        favorites_row.addWidget(self.add_favorite_button)
+        favorites_row.addWidget(self.remove_favorite_button)
+        layout.addLayout(favorites_row)
+
+        recent_row = QHBoxLayout()
+        recent_row.setSpacing(8)
+
+        recent_label = QLabel("Recently Visited")
+        recent_label.setObjectName("MutedText")
+
+        self.recent_visits_combo = QComboBox()
+        self.recent_visits_combo.setMinimumWidth(180)
+        self.recent_visits_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.recent_visits_combo.setMinimumContentsLength(24)
+
+        recent_row.addWidget(recent_label)
+        recent_row.addWidget(self.recent_visits_combo, 1)
+        layout.addLayout(recent_row)
 
         search_row = QHBoxLayout()
         search_row.setSpacing(8)
@@ -213,6 +276,107 @@ class FileManagerPage(QWidget):
             self._show_context_menu
         )
         self.drive_selector.activated.connect(self._select_drive)
+        self.favorites_combo.activated.connect(self._open_favorite)
+        self.recent_visits_combo.activated.connect(self._open_recent_visit)
+        self.add_favorite_button.clicked.connect(self.add_current_favorite)
+        self.remove_favorite_button.clicked.connect(self.remove_selected_favorite)
+
+    def _refresh_favorites(self):
+        selected_path = self.favorites_combo.currentData()
+
+        self.favorites_combo.blockSignals(True)
+        self.favorites_combo.clear()
+        self.favorites_combo.addItem("Saved folders", None)
+
+        for favorite in self.service.list_favorites():
+            self.favorites_combo.addItem(
+                favorite["name"], favorite["path"]
+            )
+
+        if selected_path:
+            index = self.favorites_combo.findData(selected_path)
+            if index >= 0:
+                self.favorites_combo.setCurrentIndex(index)
+
+        self.favorites_combo.blockSignals(False)
+
+    def _open_favorite(self, index):
+        path = self.favorites_combo.itemData(index)
+        if path:
+            self.navigate_to_path(path)
+
+    def add_current_favorite(self):
+        if not self.current_path:
+            QMessageBox.information(
+                self, "Favorites", "Open a folder before adding a favorite."
+            )
+            return
+
+        try:
+            self.service.add_favorite(self.current_path)
+        except (OSError, ValueError) as error:
+            QMessageBox.information(self, "Favorites", str(error))
+            return
+
+        self._refresh_favorites()
+        index = self.favorites_combo.findData(self.current_path)
+        if index >= 0:
+            self.favorites_combo.setCurrentIndex(index)
+
+        self.status_label.setText("Folder added to Favorites.")
+
+    def remove_selected_favorite(self):
+        path = self.favorites_combo.currentData()
+        if not path:
+            QMessageBox.information(
+                self, "Favorites", "Select a saved folder to remove."
+            )
+            return
+
+        try:
+            self.service.remove_favorite(path)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Favorites", str(error))
+            return
+
+        self._refresh_favorites()
+        self.status_label.setText(
+            "Favorite removed. Folder was not deleted."
+        )
+
+
+    def _refresh_recent_visits(self):
+        selected_path = self.recent_visits_combo.currentData()
+
+        self.recent_visits_combo.blockSignals(True)
+        self.recent_visits_combo.clear()
+        self.recent_visits_combo.addItem("Recently visited folders", None)
+
+        for visit in self.service.list_recent_visits():
+            self.recent_visits_combo.addItem(
+                visit["name"], visit["path"]
+            )
+
+        if selected_path:
+            index = self.recent_visits_combo.findData(selected_path)
+            if index >= 0:
+                self.recent_visits_combo.setCurrentIndex(index)
+
+        self.recent_visits_combo.blockSignals(False)
+
+    def _open_recent_visit(self, index):
+        path = self.recent_visits_combo.itemData(index)
+        if not path:
+            return
+
+        if not Path(path).is_dir():
+            self._refresh_recent_visits()
+            self.status_label.setText(
+                "That folder is no longer available. Recent history was refreshed."
+            )
+            return
+
+        self.navigate_to_path(path)
 
     def _create_context_menu(self, item):
         menu = QMenu(self)
@@ -297,12 +461,54 @@ class FileManagerPage(QWidget):
             return
 
         self.current_path = result["path"]
+        self.service.record_recent_visit(self.current_path)
+        self._refresh_recent_visits()
         self.path_input.setText(self.current_path)
         self._populate_entries(result["entries"])
         self.up_button.setEnabled(result["parent"] is not None)
+        self._update_breadcrumbs()
         self.status_label.setText(
             f"{len(result['entries'])} items in {self.current_path}"
         )
+
+    def _update_breadcrumbs(self):
+        while self.breadcrumb_layout.count():
+            item = self.breadcrumb_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+
+        if not self.current_path:
+            self.breadcrumb_layout.addStretch(1)
+            return
+
+        parts = Path(self.current_path).parts
+
+        for index, part in enumerate(parts):
+            if index:
+                separator = QLabel("›")
+                separator.setObjectName("MutedText")
+                self.breadcrumb_layout.addWidget(separator)
+
+            target = Path(*parts[:index + 1])
+            button = QPushButton(part)
+            button.setFlat(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setToolTip(str(target))
+
+            is_current = index == len(parts) - 1
+            button.setEnabled(not is_current)
+
+            if is_current:
+                button.setObjectName("BreadcrumbCurrent")
+
+            button.clicked.connect(
+                lambda checked=False, destination=str(target):
+                    self.navigate_to_path(destination)
+            )
+            self.breadcrumb_layout.addWidget(button)
+
+        self.breadcrumb_layout.addStretch(1)
 
     def _populate_entries(self, entries):
         self.file_tree.clear()
