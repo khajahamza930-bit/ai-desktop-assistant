@@ -1,5 +1,6 @@
 from pathlib import Path
 import os
+import shutil
 import string
 
 
@@ -106,6 +107,151 @@ class FileManagerService:
                     return results
 
         return results
+
+    @staticmethod
+    def _existing_path(path):
+        target = Path(path).expanduser()
+
+        if not target.exists() and not target.is_symlink():
+            raise FileNotFoundError(f"Path does not exist: {target}")
+
+        return target.resolve() if not target.is_symlink() else target
+
+    @staticmethod
+    def _is_root(path):
+        return path.resolve() == Path(path.anchor).resolve()
+
+    @staticmethod
+    def _validate_name(name):
+        name = str(name).strip()
+
+        if not name or name in {".", ".."}:
+            raise ValueError("Enter a valid name.")
+
+        if name != Path(name).name or "/" in name or "\\" in name:
+            raise ValueError("A name cannot contain a folder path.")
+
+        if any(character in name for character in '<>:"/\\|?*'):
+            raise ValueError("The name contains invalid characters.")
+
+        if name.endswith(".") or name.endswith(" "):
+            raise ValueError("Names cannot end with a dot or space.")
+
+        is_reserved = getattr(os.path, "isreserved", None)
+        if is_reserved and is_reserved(name):
+            raise ValueError("This name is reserved by the operating system.")
+        if not is_reserved and Path(name).is_reserved():
+            raise ValueError("This name is reserved by the operating system.")
+
+        return name
+
+    @staticmethod
+    def _validate_destination(source, destination):
+        if not destination.exists() or not destination.is_dir():
+            raise NotADirectoryError(
+                f"Destination folder does not exist: {destination}"
+            )
+
+        if source.is_dir():
+            try:
+                destination.resolve().relative_to(source.resolve())
+            except ValueError:
+                pass
+            else:
+                raise ValueError(
+                    "A folder cannot be copied or moved into itself."
+                )
+
+    @staticmethod
+    def _check_new_path(target):
+        if target.exists() or target.is_symlink():
+            raise FileExistsError(f"Destination already exists: {target}")
+
+    def create_folder(self, parent, name):
+        parent_path = self._existing_path(parent)
+
+        if not parent_path.is_dir():
+            raise NotADirectoryError(f"Not a directory: {parent_path}")
+
+        folder_name = self._validate_name(name)
+        target = parent_path / folder_name
+        self._check_new_path(target)
+
+        target.mkdir()
+        return str(target)
+
+    def rename_path(self, path, new_name):
+        source = self._existing_path(path)
+
+        if self._is_root(source):
+            raise ValueError("A filesystem root cannot be renamed.")
+
+        name = self._validate_name(new_name)
+        target = source.parent / name
+
+        if target == source:
+            return str(source)
+
+        self._check_new_path(target)
+        source.rename(target)
+        return str(target)
+
+    def copy_path(self, path, destination_directory, new_name=None):
+        source = self._existing_path(path)
+
+        if self._is_root(source):
+            raise ValueError("A filesystem root cannot be copied.")
+
+        if source.is_symlink():
+            raise ValueError("Symbolic links cannot be copied.")
+
+        destination = self._existing_path(destination_directory)
+        self._validate_destination(source, destination)
+
+        name = self._validate_name(new_name or source.name)
+        target = destination / name
+        self._check_new_path(target)
+
+        if source.is_dir():
+            shutil.copytree(source, target, symlinks=True)
+        else:
+            shutil.copy2(source, target)
+
+        return str(target)
+
+    def move_path(self, path, destination_directory, new_name=None):
+        source = self._existing_path(path)
+
+        if self._is_root(source):
+            raise ValueError("A filesystem root cannot be moved.")
+
+        if source.is_symlink():
+            raise ValueError("Symbolic links cannot be moved.")
+
+        destination = self._existing_path(destination_directory)
+        self._validate_destination(source, destination)
+
+        name = self._validate_name(new_name or source.name)
+        target = destination / name
+        self._check_new_path(target)
+
+        shutil.move(str(source), str(target))
+        return str(target)
+
+    def delete_path(self, path):
+        target = self._existing_path(path)
+
+        if self._is_root(target):
+            raise ValueError("A filesystem root cannot be deleted.")
+
+        if target.is_symlink():
+            target.unlink()
+        elif target.is_dir():
+            shutil.rmtree(target)
+        else:
+            target.unlink()
+
+        return True
 
     def open_path(self, path):
         target = Path(path).expanduser()

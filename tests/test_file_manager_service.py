@@ -83,3 +83,189 @@ def test_open_path_uses_windows_default_application(service, tmp_path, monkeypat
 def test_open_path_rejects_missing_path(service, tmp_path):
     with pytest.raises(FileNotFoundError):
         service.open_path(tmp_path / "missing.txt")
+
+def test_create_folder_creates_new_directory(tmp_path):
+    service = FileManagerService()
+
+    created = service.create_folder(tmp_path, "New Folder")
+
+    assert os.path.isdir(created)
+    assert os.path.basename(created) == "New Folder"
+
+
+def test_create_folder_rejects_existing_folder(tmp_path):
+    service = FileManagerService()
+    (tmp_path / "Existing").mkdir()
+
+    with pytest.raises(FileExistsError):
+        service.create_folder(tmp_path, "Existing")
+
+
+@pytest.mark.parametrize("name", ["", ".", "..", "bad/name", "bad\\name", "bad:name"])
+def test_create_folder_rejects_invalid_names(tmp_path, name):
+    service = FileManagerService()
+
+    with pytest.raises(ValueError):
+        service.create_folder(tmp_path, name)
+
+
+def test_rename_path_renames_file(tmp_path):
+    service = FileManagerService()
+    source = tmp_path / "old.txt"
+    source.write_text("JARVIS")
+
+    renamed = service.rename_path(source, "new.txt")
+
+    assert renamed == str(tmp_path / "new.txt")
+    assert (tmp_path / "new.txt").read_text() == "JARVIS"
+    assert not source.exists()
+
+
+def test_rename_path_rejects_existing_destination(tmp_path):
+    service = FileManagerService()
+    source = tmp_path / "old.txt"
+    destination = tmp_path / "new.txt"
+    source.write_text("original")
+    destination.write_text("keep")
+
+    with pytest.raises(FileExistsError):
+        service.rename_path(source, "new.txt")
+
+    assert source.read_text() == "original"
+    assert destination.read_text() == "keep"
+
+
+def test_copy_path_copies_file(tmp_path):
+    service = FileManagerService()
+    source = tmp_path / "source.txt"
+    destination = tmp_path / "destination"
+    source.write_text("JARVIS")
+    destination.mkdir()
+
+    copied = service.copy_path(source, destination)
+
+    assert (destination / "source.txt").read_text() == "JARVIS"
+    assert source.read_text() == "JARVIS"
+    assert copied == str(destination / "source.txt")
+
+
+def test_copy_path_copies_directory(tmp_path):
+    service = FileManagerService()
+    source = tmp_path / "source"
+    destination = tmp_path / "destination"
+    source.mkdir()
+    destination.mkdir()
+    (source / "inside.txt").write_text("data")
+
+    copied = service.copy_path(source, destination)
+
+    assert (destination / "source" / "inside.txt").read_text() == "data"
+    assert source.is_dir()
+    assert copied == str(destination / "source")
+
+
+def test_copy_path_rejects_destination_inside_source(tmp_path):
+    service = FileManagerService()
+    source = tmp_path / "source"
+    destination = source / "nested"
+    destination.mkdir(parents=True)
+
+    with pytest.raises(ValueError):
+        service.copy_path(source, destination)
+
+
+def test_copy_path_rejects_existing_destination(tmp_path):
+    service = FileManagerService()
+    source = tmp_path / "source.txt"
+    destination = tmp_path / "destination"
+    source.write_text("original")
+    destination.mkdir()
+    (destination / "source.txt").write_text("keep")
+
+    with pytest.raises(FileExistsError):
+        service.copy_path(source, destination)
+
+    assert source.read_text() == "original"
+    assert (destination / "source.txt").read_text() == "keep"
+
+
+def test_move_path_moves_file(tmp_path):
+    service = FileManagerService()
+    source = tmp_path / "source.txt"
+    destination = tmp_path / "destination"
+    source.write_text("JARVIS")
+    destination.mkdir()
+
+    moved = service.move_path(source, destination)
+
+    assert moved == str(destination / "source.txt")
+    assert (destination / "source.txt").read_text() == "JARVIS"
+    assert not source.exists()
+
+
+def test_move_path_moves_directory(tmp_path):
+    service = FileManagerService()
+    source = tmp_path / "source"
+    destination = tmp_path / "destination"
+    source.mkdir()
+    destination.mkdir()
+    (source / "inside.txt").write_text("data")
+
+    moved = service.move_path(source, destination)
+
+    assert moved == str(destination / "source")
+    assert (destination / "source" / "inside.txt").read_text() == "data"
+    assert not source.exists()
+
+
+def test_move_path_rejects_destination_inside_source(tmp_path):
+    service = FileManagerService()
+    source = tmp_path / "source"
+    destination = source / "nested"
+    destination.mkdir(parents=True)
+
+    with pytest.raises(ValueError):
+        service.move_path(source, destination)
+
+
+def test_delete_path_deletes_file(tmp_path):
+    service = FileManagerService()
+    target = tmp_path / "delete.txt"
+    target.write_text("remove me")
+
+    assert service.delete_path(target) is True
+    assert not target.exists()
+
+
+def test_delete_path_deletes_directory_and_contents(tmp_path):
+    service = FileManagerService()
+    target = tmp_path / "delete-folder"
+    target.mkdir()
+    (target / "inside.txt").write_text("remove me")
+
+    assert service.delete_path(target) is True
+    assert not target.exists()
+
+
+def test_delete_path_rejects_filesystem_root():
+    service = FileManagerService()
+    root = os.path.abspath(os.sep)
+
+    with pytest.raises(ValueError):
+        service.delete_path(root)
+
+
+def test_delete_path_unlinks_symlink_without_deleting_target(tmp_path):
+    service = FileManagerService()
+    target = tmp_path / "original.txt"
+    link = tmp_path / "link.txt"
+    target.write_text("keep this")
+
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symbolic link creation is unavailable.")
+
+    assert service.delete_path(link) is True
+    assert not link.is_symlink()
+    assert target.read_text() == "keep this"

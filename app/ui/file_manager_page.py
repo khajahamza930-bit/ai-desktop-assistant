@@ -4,8 +4,9 @@ from pathlib import Path
 from PySide6.QtCore import QThread, Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
-    QFrame,
+    QFileDialog,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -107,6 +108,23 @@ class FileManagerPage(QWidget):
         search_row.addWidget(self.clear_button)
         layout.addLayout(search_row)
 
+        actions_row = QHBoxLayout()
+        actions_row.setSpacing(8)
+
+        self.create_folder_button = QPushButton("Create Folder")
+        self.rename_button = QPushButton("Rename")
+        self.copy_button = QPushButton("Copy")
+        self.move_button = QPushButton("Move")
+        self.delete_button = QPushButton("Delete")
+
+        actions_row.addWidget(self.create_folder_button)
+        actions_row.addWidget(self.rename_button)
+        actions_row.addWidget(self.copy_button)
+        actions_row.addWidget(self.move_button)
+        actions_row.addWidget(self.delete_button)
+        actions_row.addStretch(1)
+        layout.addLayout(actions_row)
+
         self.file_tree = QTreeWidget()
         self.file_tree.setColumnCount(4)
         self.file_tree.setHeaderLabels(
@@ -142,6 +160,11 @@ class FileManagerPage(QWidget):
         self.search_button.clicked.connect(self.start_search)
         self.search_input.returnPressed.connect(self.start_search)
         self.clear_button.clicked.connect(self.clear_search)
+        self.create_folder_button.clicked.connect(self.create_folder)
+        self.rename_button.clicked.connect(self.rename_selected)
+        self.copy_button.clicked.connect(self.copy_selected)
+        self.move_button.clicked.connect(self.move_selected)
+        self.delete_button.clicked.connect(self.delete_selected)
         self.file_tree.itemDoubleClicked.connect(self.open_selected_item)
         self.drive_selector.activated.connect(self._select_drive)
 
@@ -258,6 +281,130 @@ class FileManagerPage(QWidget):
             self.status_label.setText(f"Opened: {path}")
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, "Cannot open file", str(error))
+
+    def _selected_path(self):
+        item = self.file_tree.currentItem()
+        if item is None:
+            QMessageBox.information(
+                self, "Select an item", "Select a file or folder first."
+            )
+            return None
+
+        return item.data(0, Qt.ItemDataRole.UserRole)
+
+    def _finish_file_operation(self, message):
+        self.refresh()
+        self.status_label.setText(message)
+
+    def create_folder(self):
+        if not self.current_path:
+            return
+
+        name, accepted = QInputDialog.getText(
+            self, "Create Folder", "Folder name:"
+        )
+        if not accepted or not name.strip():
+            return
+
+        self.stop_search()
+        try:
+            created = self.service.create_folder(self.current_path, name)
+            self._finish_file_operation(f"Created folder: {created}")
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Cannot create folder", str(error))
+
+    def rename_selected(self):
+        path = self._selected_path()
+        if not path:
+            return
+
+        current_name = Path(path).name
+        new_name, accepted = QInputDialog.getText(
+            self,
+            "Rename",
+            "New name:",
+            QLineEdit.EchoMode.Normal,
+            current_name,
+        )
+        if not accepted or not new_name.strip():
+            return
+
+        self.stop_search()
+        try:
+            renamed = self.service.rename_path(path, new_name)
+            self._finish_file_operation(f"Renamed to: {renamed}")
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Cannot rename item", str(error))
+
+    def _copy_or_move_selected(self, operation):
+        path = self._selected_path()
+        if not path:
+            return
+
+        destination = QFileDialog.getExistingDirectory(
+            self,
+            "Choose destination folder",
+            self.current_path or str(Path.home()),
+        )
+        if not destination:
+            return
+
+        self.stop_search()
+        try:
+            if operation == "copy":
+                result = self.service.copy_path(path, destination)
+                message = f"Copied to: {result}"
+            else:
+                result = self.service.move_path(path, destination)
+                message = f"Moved to: {result}"
+
+            self._finish_file_operation(message)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(
+                self,
+                f"Cannot {operation} item",
+                str(error),
+            )
+
+    def copy_selected(self):
+        self._copy_or_move_selected("copy")
+
+    def move_selected(self):
+        self._copy_or_move_selected("move")
+
+    def delete_selected(self):
+        path = self._selected_path()
+        if not path:
+            return
+
+        target = Path(path)
+        item_kind = (
+            "folder and all of its contents"
+            if target.is_dir() and not target.is_symlink()
+            else "file"
+        )
+
+        answer = QMessageBox.question(
+            self,
+            "Permanently Delete",
+            (
+                f"Are you sure you want to permanently delete this {item_kind}?\n\n"
+                f"{path}\n\n"
+                "This action cannot be undone."
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+
+        self.stop_search()
+        try:
+            self.service.delete_path(path)
+            self._finish_file_operation(f"Deleted: {path}")
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Cannot delete item", str(error))
 
     def start_search(self):
         if not self.current_path:
