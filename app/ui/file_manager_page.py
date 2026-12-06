@@ -160,7 +160,7 @@ class FileManagerPage(QWidget):
         self.file_tree.setRootIsDecorated(False)
         self.file_tree.setAlternatingRowColors(True)
         self.file_tree.setSelectionMode(
-            QTreeWidget.SelectionMode.SingleSelection
+            QTreeWidget.SelectionMode.ExtendedSelection
         )
         self.file_tree.setSortingEnabled(True)
         self.file_tree.header().setSectionResizeMode(
@@ -177,9 +177,16 @@ class FileManagerPage(QWidget):
         )
         layout.addWidget(self.file_tree, 1)
 
+        status_row = QHBoxLayout()
         self.status_label = QLabel("Ready")
         self.status_label.setObjectName("MutedText")
-        layout.addWidget(self.status_label)
+
+        self.selection_label = QLabel("0 items selected")
+        self.selection_label.setObjectName("MutedText")
+
+        status_row.addWidget(self.status_label, 1)
+        status_row.addWidget(self.selection_label)
+        layout.addLayout(status_row)
 
     def _connect_signals(self):
         self.path_input.returnPressed.connect(self.navigate_from_input)
@@ -196,6 +203,9 @@ class FileManagerPage(QWidget):
         self.preview_button.clicked.connect(self.preview_selected)
         self.properties_button.clicked.connect(self.show_selected_properties)
         self.file_tree.itemDoubleClicked.connect(self.open_selected_item)
+        self.file_tree.itemSelectionChanged.connect(
+            self._update_selection_count
+        )
         self.file_tree.setContextMenuPolicy(
             Qt.ContextMenuPolicy.CustomContextMenu
         )
@@ -215,7 +225,9 @@ class FileManagerPage(QWidget):
         add_action("Create Folder", self.create_folder)
         add_action("Refresh", self.refresh)
 
-        if item is not None:
+        selected_count = len(self.file_tree.selectedItems())
+
+        if selected_count == 1 and item is not None:
             menu.addSeparator()
             add_action(
                 "Open",
@@ -232,6 +244,11 @@ class FileManagerPage(QWidget):
             add_action("Copy", self.copy_selected)
             add_action("Move", self.move_selected)
             add_action("Delete", self.delete_selected)
+        elif selected_count > 1:
+            menu.addSeparator()
+            add_action("Copy Selected", self.copy_selected)
+            add_action("Move Selected", self.move_selected)
+            add_action("Delete Selected", self.delete_selected)
 
         return menu
 
@@ -239,7 +256,10 @@ class FileManagerPage(QWidget):
         item = self.file_tree.itemAt(position)
 
         if item is not None:
-            self.file_tree.setCurrentItem(item)
+            if not item.isSelected():
+                self.file_tree.clearSelection()
+                self.file_tree.setCurrentItem(item)
+                item.setSelected(True)
         else:
             self.file_tree.clearSelection()
             self.file_tree.setCurrentItem(None)
@@ -380,15 +400,31 @@ class FileManagerPage(QWidget):
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, "Cannot open file", str(error))
 
+    def _selected_paths(self):
+        paths = []
+        for item in self.file_tree.selectedItems():
+            path = item.data(0, Qt.ItemDataRole.UserRole)
+            if path:
+                paths.append(path)
+        return paths
+
     def _selected_path(self):
-        item = self.file_tree.currentItem()
-        if item is None:
-            QMessageBox.information(
-                self, "Select an item", "Select a file or folder first."
+        paths = self._selected_paths()
+        if len(paths) != 1:
+            message = (
+                "Select a file or folder first."
+                if not paths
+                else "Select exactly one item for this action."
             )
+            QMessageBox.information(self, "Select one item", message)
             return None
 
-        return item.data(0, Qt.ItemDataRole.UserRole)
+        return paths[0]
+
+    def _update_selection_count(self):
+        count = len(self.file_tree.selectedItems())
+        label = "item" if count == 1 else "items"
+        self.selection_label.setText(f"{count} {label} selected")
 
     def _finish_file_operation(self, message):
         self.refresh()
@@ -435,8 +471,11 @@ class FileManagerPage(QWidget):
             QMessageBox.warning(self, "Cannot rename item", str(error))
 
     def _copy_or_move_selected(self, operation):
-        path = self._selected_path()
-        if not path:
+        paths = self._selected_paths()
+        if not paths:
+            QMessageBox.information(
+                self, "Select items", "Select at least one file or folder."
+            )
             return
 
         destination = QFileDialog.getExistingDirectory(
@@ -448,21 +487,33 @@ class FileManagerPage(QWidget):
             return
 
         self.stop_search()
-        try:
-            if operation == "copy":
-                result = self.service.copy_path(path, destination)
-                message = f"Copied to: {result}"
-            else:
-                result = self.service.move_path(path, destination)
-                message = f"Moved to: {result}"
+        succeeded = []
+        failed = []
 
-            self._finish_file_operation(message)
-        except (OSError, ValueError) as error:
+        for path in paths:
+            try:
+                if operation == "copy":
+                    result = self.service.copy_path(path, destination)
+                else:
+                    result = self.service.move_path(path, destination)
+                succeeded.append(result)
+            except (OSError, ValueError) as error:
+                failed.append((Path(path).name, str(error)))
+
+        action = "Copied" if operation == "copy" else "Moved"
+        summary = f"{action} {len(succeeded)} of {len(paths)} selected items."
+
+        if failed:
+            failure_details = "\n".join(
+                f"- {name}: {error}" for name, error in failed
+            )
             QMessageBox.warning(
                 self,
-                f"Cannot {operation} item",
-                str(error),
+                f"{operation.title()} partially completed",
+                f"{summary}\n\nFailed items:\n{failure_details}",
             )
+
+        self._finish_file_operation(summary)
 
     def copy_selected(self):
         self._copy_or_move_selected("copy")
@@ -471,23 +522,26 @@ class FileManagerPage(QWidget):
         self._copy_or_move_selected("move")
 
     def delete_selected(self):
-        path = self._selected_path()
-        if not path:
+        paths = self._selected_paths()
+        if not paths:
+            QMessageBox.information(
+                self, "Select items", "Select at least one file or folder."
+            )
             return
 
-        target = Path(path)
-        item_kind = (
-            "folder and all of its contents"
-            if target.is_dir() and not target.is_symlink()
-            else "file"
-        )
+        names = [Path(path).name for path in paths]
+        preview_names = "\n".join(f"- {name}" for name in names[:8])
+        if len(names) > 8:
+            preview_names += f"\n- ...and {len(names) - 8} more"
 
         answer = QMessageBox.question(
             self,
             "Permanently Delete",
             (
-                f"Are you sure you want to permanently delete this {item_kind}?\n\n"
-                f"{path}\n\n"
+                f"Are you sure you want to permanently delete "
+                f"{len(paths)} selected item(s)?\n\n"
+                f"{preview_names}\n\n"
+                "Folders and all their contents will also be deleted. "
                 "This action cannot be undone."
             ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -498,11 +552,29 @@ class FileManagerPage(QWidget):
             return
 
         self.stop_search()
-        try:
-            self.service.delete_path(path)
-            self._finish_file_operation(f"Deleted: {path}")
-        except (OSError, ValueError) as error:
-            QMessageBox.warning(self, "Cannot delete item", str(error))
+        succeeded = []
+        failed = []
+
+        for path in paths:
+            try:
+                self.service.delete_path(path)
+                succeeded.append(path)
+            except (OSError, ValueError) as error:
+                failed.append((Path(path).name, str(error)))
+
+        summary = f"Deleted {len(succeeded)} of {len(paths)} selected items."
+
+        if failed:
+            failure_details = "\n".join(
+                f"- {name}: {error}" for name, error in failed
+            )
+            QMessageBox.warning(
+                self,
+                "Some items could not be deleted",
+                f"{summary}\n\nFailed items:\n{failure_details}",
+            )
+
+        self._finish_file_operation(summary)
 
     def preview_selected(self):
         path = self._selected_path()
