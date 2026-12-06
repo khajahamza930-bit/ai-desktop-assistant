@@ -2,6 +2,7 @@ from datetime import datetime
 from pathlib import Path
 
 from PySide6.QtCore import QFileInfo, QThread, Qt, Signal
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -76,9 +77,13 @@ class FileManagerPage(QWidget):
         self.current_path = None
         self.search_worker = None
         self.icon_provider = QFileIconProvider()
+        self._clipboard_paths = []
+        self._clipboard_operation = None
+        self._keyboard_shortcuts = []
 
         self._build_ui()
         self._connect_signals()
+        self._setup_keyboard_shortcuts()
         self._refresh_favorites()
         self._refresh_recent_visits()
         self._load_initial_location()
@@ -605,6 +610,118 @@ class FileManagerPage(QWidget):
             self.status_label.setText(f"Opened: {path}")
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, "Cannot open file", str(error))
+
+    def _setup_keyboard_shortcuts(self):
+        shortcuts = {
+            "Ctrl+C": self.copy_to_clipboard,
+            "Ctrl+X": self.cut_to_clipboard,
+            "Ctrl+V": self.paste_from_clipboard,
+            "Delete": self.delete_selected,
+            "F2": self.rename_selected,
+            "F5": self.refresh,
+            "Alt+Up": self.navigate_up,
+            "Ctrl+A": self.file_tree.selectAll,
+        }
+
+        for sequence, callback in shortcuts.items():
+            shortcut = QShortcut(
+                QKeySequence(sequence),
+                self.file_tree,
+            )
+            shortcut.setContext(
+                Qt.ShortcutContext.WidgetWithChildrenShortcut
+            )
+            shortcut.activated.connect(callback)
+            self._keyboard_shortcuts.append(shortcut)
+
+        self.file_tree.setToolTip(
+            "Keyboard shortcuts: Ctrl+C copy, Ctrl+X cut, "
+            "Ctrl+V paste, Delete delete, F2 rename, "
+            "F5 refresh, Alt+Up parent folder, Ctrl+A select all."
+        )
+
+    def copy_to_clipboard(self):
+        paths = self._selected_paths()
+        if not paths:
+            self.status_label.setText("Select files or folders to copy.")
+            return
+
+        self._clipboard_paths = list(paths)
+        self._clipboard_operation = "copy"
+        self.status_label.setText(
+            f"Copied {len(paths)} item(s) to the file clipboard."
+        )
+
+    def cut_to_clipboard(self):
+        paths = self._selected_paths()
+        if not paths:
+            self.status_label.setText("Select files or folders to move.")
+            return
+
+        self._clipboard_paths = list(paths)
+        self._clipboard_operation = "move"
+        self.status_label.setText(
+            f"Cut {len(paths)} item(s) to the file clipboard."
+        )
+
+    def paste_from_clipboard(self):
+        if not self._clipboard_paths or not self._clipboard_operation:
+            self.status_label.setText("The file clipboard is empty.")
+            return
+
+        if not self.current_path:
+            self.status_label.setText("Open a destination folder first.")
+            return
+
+        operation = self._clipboard_operation
+        paths = list(self._clipboard_paths)
+        succeeded = []
+        failed = []
+
+        self.stop_search()
+
+        for path in paths:
+            try:
+                if operation == "copy":
+                    self.service.copy_path(path, self.current_path)
+                else:
+                    self.service.move_path(path, self.current_path)
+                succeeded.append(path)
+            except (OSError, ValueError) as error:
+                failed.append((Path(path).name, str(error)))
+
+        if operation == "move" and succeeded:
+            moved = set(succeeded)
+            self._clipboard_paths = [
+                path for path in self._clipboard_paths
+                if path not in moved
+            ]
+            if not self._clipboard_paths:
+                self._clipboard_operation = None
+
+        if succeeded:
+            verb = "Copied" if operation == "copy" else "Moved"
+            self._finish_file_operation(
+                f"{verb} {len(succeeded)} of {len(paths)} item(s)."
+            )
+        else:
+            verb = "copied" if operation == "copy" else "moved"
+            self.status_label.setText(
+                f"No items could be {verb}. Check the selected destination."
+            )
+
+        if failed:
+            details = "\n".join(
+                f"- {name}: {error}" for name, error in failed
+            )
+            QMessageBox.warning(
+                self,
+                "Some items could not be pasted",
+                (
+                    f"{len(succeeded)} of {len(paths)} item(s) "
+                    f"were processed.\n\n{details}"
+                ),
+            )
 
     def _selected_paths(self):
         paths = []
