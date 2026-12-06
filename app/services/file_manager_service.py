@@ -253,6 +253,73 @@ class FileManagerService:
 
         return True
 
+    PREVIEW_MAX_BYTES = 256 * 1024
+    PREVIEW_EXTENSIONS = {
+        ".txt", ".py", ".json", ".md", ".csv", ".log",
+        ".xml", ".yaml", ".yml", ".ini", ".cfg", ".html",
+        ".css", ".js", ".ts", ".sql", ".toml"
+    }
+
+    def read_preview(self, path):
+        target = Path(path).expanduser()
+
+        if target.is_symlink():
+            raise ValueError("Symbolic links cannot be previewed.")
+
+        if not target.exists():
+            raise FileNotFoundError(f"File does not exist: {target}")
+
+        if not target.is_file():
+            raise ValueError("Only files can be previewed.")
+
+        if target.suffix.lower() not in self.PREVIEW_EXTENSIONS:
+            raise ValueError("Preview is not supported for this file type.")
+
+        if target.stat().st_size > self.PREVIEW_MAX_BYTES:
+            raise ValueError(
+                "This file is too large to preview. "
+                "The maximum preview size is 256 KB."
+            )
+
+        content = target.read_bytes()
+
+        if b"\x00" in content:
+            raise ValueError("This file appears to contain binary data.")
+
+        try:
+            return content.decode("utf-8-sig")
+        except UnicodeDecodeError as error:
+            raise ValueError(
+                "This file is not valid UTF-8 text and cannot be previewed."
+            ) from error
+
+    def get_file_details(self, path):
+        target = Path(path).expanduser()
+
+        if not target.exists() and not target.is_symlink():
+            raise FileNotFoundError(f"Path does not exist: {target}")
+
+        stat = target.lstat()
+        is_symlink = target.is_symlink()
+        is_directory = target.is_dir() and not is_symlink
+
+        if is_symlink:
+            item_type = "Symbolic link"
+        elif is_directory:
+            item_type = "Folder"
+        else:
+            item_type = target.suffix.lower() or "File"
+
+        return {
+            "name": target.name or str(target),
+            "path": str(target),
+            "type": item_type,
+            "is_dir": is_directory,
+            "is_symlink": is_symlink,
+            "size": None if is_directory else stat.st_size,
+            "modified": stat.st_mtime,
+        }
+
     def open_path(self, path):
         target = Path(path).expanduser()
         if not target.exists():

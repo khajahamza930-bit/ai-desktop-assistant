@@ -4,6 +4,7 @@ from pathlib import Path
 from PySide6.QtCore import QThread, Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
+    QDialog,
     QFileDialog,
     QHBoxLayout,
     QInputDialog,
@@ -13,6 +14,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTreeWidget,
     QTreeWidgetItem,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
     QHeaderView,
@@ -116,12 +118,16 @@ class FileManagerPage(QWidget):
         self.copy_button = QPushButton("Copy")
         self.move_button = QPushButton("Move")
         self.delete_button = QPushButton("Delete")
+        self.preview_button = QPushButton("Preview")
+        self.properties_button = QPushButton("Properties")
 
         actions_row.addWidget(self.create_folder_button)
         actions_row.addWidget(self.rename_button)
         actions_row.addWidget(self.copy_button)
         actions_row.addWidget(self.move_button)
         actions_row.addWidget(self.delete_button)
+        actions_row.addWidget(self.preview_button)
+        actions_row.addWidget(self.properties_button)
         actions_row.addStretch(1)
         layout.addLayout(actions_row)
 
@@ -165,6 +171,8 @@ class FileManagerPage(QWidget):
         self.copy_button.clicked.connect(self.copy_selected)
         self.move_button.clicked.connect(self.move_selected)
         self.delete_button.clicked.connect(self.delete_selected)
+        self.preview_button.clicked.connect(self.preview_selected)
+        self.properties_button.clicked.connect(self.show_selected_properties)
         self.file_tree.itemDoubleClicked.connect(self.open_selected_item)
         self.drive_selector.activated.connect(self._select_drive)
 
@@ -405,6 +413,72 @@ class FileManagerPage(QWidget):
             self._finish_file_operation(f"Deleted: {path}")
         except (OSError, ValueError) as error:
             QMessageBox.warning(self, "Cannot delete item", str(error))
+
+    def preview_selected(self):
+        path = self._selected_path()
+        if not path:
+            return
+
+        try:
+            content = self.service.read_preview(path)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Cannot preview file", str(error))
+            return
+
+        dialog = QDialog(self)
+        dialog.setWindowTitle(f"Preview - {Path(path).name}")
+        dialog.resize(760, 560)
+
+        layout = QVBoxLayout(dialog)
+        heading = QLabel(Path(path).name)
+        heading.setObjectName("PageTitle")
+        layout.addWidget(heading)
+
+        editor = QTextEdit()
+        editor.setReadOnly(True)
+        editor.setLineWrapMode(QTextEdit.LineWrapMode.NoWrap)
+        editor.setPlainText(content)
+        layout.addWidget(editor, 1)
+
+        close_button = QPushButton("Close")
+        close_button.clicked.connect(dialog.accept)
+        layout.addWidget(close_button)
+
+        dialog.exec()
+
+    def show_selected_properties(self):
+        path = self._selected_path()
+        if not path:
+            return
+
+        try:
+            details = self.service.get_file_details(path)
+        except (OSError, ValueError) as error:
+            QMessageBox.warning(self, "Cannot read properties", str(error))
+            return
+
+        size = (
+            "Folder"
+            if details["size"] is None
+            else self._format_size(details["size"])
+        )
+
+        try:
+            modified = datetime.fromtimestamp(
+                details["modified"]
+            ).strftime("%d %b %Y, %H:%M:%S")
+        except (OSError, OverflowError, ValueError):
+            modified = "Unavailable"
+
+        message = (
+            f"Name: {details['name']}\n\n"
+            f"Type: {details['type']}\n\n"
+            f"Size: {size}\n\n"
+            f"Modified: {modified}\n\n"
+            f"Location: {details['path']}"
+        )
+
+        QMessageBox.information(self, "File Properties", message)
 
     def start_search(self):
         if not self.current_path:

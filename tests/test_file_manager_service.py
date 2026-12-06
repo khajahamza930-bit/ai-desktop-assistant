@@ -269,3 +269,86 @@ def test_delete_path_unlinks_symlink_without_deleting_target(tmp_path):
     assert service.delete_path(link) is True
     assert not link.is_symlink()
     assert target.read_text() == "keep this"
+
+
+def test_read_preview_reads_utf8_text(service, tmp_path):
+    target = tmp_path / "notes.txt"
+    target.write_text("JARVIS preview", encoding="utf-8")
+
+    assert service.read_preview(target) == "JARVIS preview"
+
+
+def test_read_preview_supports_utf8_bom(service, tmp_path):
+    target = tmp_path / "notes.txt"
+    target.write_text("\ufeffHello JARVIS", encoding="utf-8")
+
+    assert service.read_preview(target) == "Hello JARVIS"
+
+
+def test_read_preview_rejects_unsupported_extension(service, tmp_path):
+    target = tmp_path / "image.png"
+    target.write_bytes(b"not an image")
+
+    with pytest.raises(ValueError, match="not supported"):
+        service.read_preview(target)
+
+
+def test_read_preview_rejects_oversized_file(service, tmp_path):
+    target = tmp_path / "large.txt"
+    target.write_bytes(b"x" * (service.PREVIEW_MAX_BYTES + 1))
+
+    with pytest.raises(ValueError, match="too large"):
+        service.read_preview(target)
+
+
+def test_read_preview_rejects_binary_content(service, tmp_path):
+    target = tmp_path / "binary.txt"
+    target.write_bytes(b"hello\x00world")
+
+    with pytest.raises(ValueError, match="binary"):
+        service.read_preview(target)
+
+
+def test_read_preview_rejects_invalid_utf8(service, tmp_path):
+    target = tmp_path / "invalid.txt"
+    target.write_bytes(b"\xff\xfe\xfa")
+
+    with pytest.raises(ValueError, match="UTF-8"):
+        service.read_preview(target)
+
+
+def test_read_preview_rejects_missing_file(service, tmp_path):
+    with pytest.raises(FileNotFoundError):
+        service.read_preview(tmp_path / "missing.txt")
+
+
+def test_get_file_details_returns_file_metadata(service, tmp_path):
+    target = tmp_path / "report.txt"
+    target.write_text("JARVIS", encoding="utf-8")
+
+    details = service.get_file_details(target)
+
+    assert details["name"] == "report.txt"
+    assert details["path"] == str(target)
+    assert details["type"] == ".txt"
+    assert details["is_dir"] is False
+    assert details["is_symlink"] is False
+    assert details["size"] == 6
+    assert details["modified"] == target.stat().st_mtime
+
+
+def test_get_file_details_returns_folder_metadata(service, tmp_path):
+    target = tmp_path / "Documents"
+    target.mkdir()
+
+    details = service.get_file_details(target)
+
+    assert details["name"] == "Documents"
+    assert details["type"] == "Folder"
+    assert details["is_dir"] is True
+    assert details["size"] is None
+
+
+def test_get_file_details_rejects_missing_path(service, tmp_path):
+    with pytest.raises(FileNotFoundError):
+        service.get_file_details(tmp_path / "missing")
