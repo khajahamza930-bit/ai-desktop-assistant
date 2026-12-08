@@ -21,8 +21,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.core.config import GROQ_API_KEY, GROQ_MODEL
+from app.core.config import GROQ_MODEL, get_api_key_source
 from app.services.ai_worker import AIWorker
+from app.services.credential_service import (
+    delete_saved_api_key,
+    save_api_key,
+)
 from app.services.application_service import ApplicationService
 from app.services.chat_storage import ChatStorage
 from app.services.command_service import CommandService
@@ -98,7 +102,9 @@ class MainWindow(QMainWindow):
         self.shortcut_service = ShortcutService(self.chat_storage.db_path)
         self.task_service = TaskService(self.chat_storage.db_path)
         self.system_service = SystemService()
-        self.file_manager_service = FileManagerService()
+        self.file_manager_service = FileManagerService(
+            self.chat_storage.db_path
+        )
         self.ai_request_succeeded = False
         self._closing = False
         self._quick_actions_expanded = True
@@ -903,27 +909,70 @@ class MainWindow(QMainWindow):
         layout.addWidget(heading)
 
         description = QLabel(
-            "Review your assistant configuration, voice input, and local data."
+            "Review your AI connection and local application data."
         )
         description.setObjectName("InfoCardSubtitle")
         description.setWordWrap(True)
         layout.addWidget(description)
-
-        api_status = (
-            "Configured"
-            if GROQ_API_KEY
-            else "Not configured — add GROQ_API_KEY to your local .env file"
-        )
 
         ai_card = self._build_info_card(
             "AI ENGINE",
             [
                 ("Provider", "Groq"),
                 ("Model", GROQ_MODEL or "Not set"),
-                ("API Key", api_status),
             ],
         )
         layout.addWidget(ai_card)
+
+        api_section = QFrame()
+        api_section.setObjectName("InfoCard")
+        api_layout = QVBoxLayout(api_section)
+        api_layout.setContentsMargins(18, 16, 18, 16)
+        api_layout.setSpacing(10)
+
+        api_heading = QLabel("GROQ API KEY")
+        api_heading.setObjectName("InfoCardTitle")
+        api_layout.addWidget(api_heading)
+
+        api_description = QLabel(
+            "Your key is stored securely in Windows Credential Manager. "
+            "It is never displayed after saving."
+        )
+        api_description.setObjectName("InfoCardSubtitle")
+        api_description.setWordWrap(True)
+        api_layout.addWidget(api_description)
+
+        self.api_key_input = QLineEdit()
+        self.api_key_input.setObjectName("ApiKeyInput")
+        self.api_key_input.setPlaceholderText("Paste your Groq API key")
+        self.api_key_input.setEchoMode(QLineEdit.EchoMode.Password)
+        api_layout.addWidget(self.api_key_input)
+
+        self.api_key_status_label = QLabel()
+        self.api_key_status_label.setObjectName("InfoCardSubtitle")
+        self.api_key_status_label.setWordWrap(True)
+        api_layout.addWidget(self.api_key_status_label)
+
+        api_buttons = QHBoxLayout()
+
+        save_api_key_button = QPushButton("Save API Key")
+        save_api_key_button.setObjectName("PrimaryButton")
+        save_api_key_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        save_api_key_button.clicked.connect(self._save_api_key)
+        api_buttons.addWidget(save_api_key_button)
+
+        remove_api_key_button = QPushButton("Remove Saved Key")
+        remove_api_key_button.setObjectName("SecondaryButton")
+        remove_api_key_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        remove_api_key_button.clicked.connect(self._remove_saved_api_key)
+        api_buttons.addWidget(remove_api_key_button)
+
+        api_buttons.addStretch(1)
+        api_layout.addLayout(api_buttons)
+        layout.addWidget(api_section)
+
+        self._refresh_api_key_status()
+
 
 
         storage_card = self._build_info_card(
@@ -956,6 +1005,61 @@ class MainWindow(QMainWindow):
         scroll.setWidget(content)
         page_layout.addWidget(scroll)
         return page
+
+    def _refresh_api_key_status(self):
+        source = get_api_key_source()
+
+        if source == "Not configured":
+            status = "Not configured. Add your Groq API key above."
+        else:
+            status = f"API key source: {source}"
+
+        self.api_key_status_label.setText(status)
+
+    def _save_api_key(self):
+        api_key = self.api_key_input.text().strip()
+
+        if not api_key:
+            QMessageBox.warning(
+                self,
+                "Missing API key",
+                "Enter your Groq API key first.",
+            )
+            return
+
+        try:
+            save_api_key(api_key)
+            self.api_key_input.clear()
+            self._refresh_api_key_status()
+            QMessageBox.information(
+                self,
+                "API Key Saved",
+                "Your Groq API key was saved securely in Windows Credential Manager.",
+            )
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Could Not Save API Key",
+                f"The API key could not be saved.\n\n{error}",
+            )
+
+    def _remove_saved_api_key(self):
+        try:
+            delete_saved_api_key()
+            self.api_key_input.clear()
+            self._refresh_api_key_status()
+            QMessageBox.information(
+                self,
+                "Saved Key Removed",
+                "The saved key was removed. If GROQ_API_KEY is configured "
+                "in .env, NXT can still use that fallback.",
+            )
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Could Not Remove API Key",
+                f"The saved key could not be removed.\n\n{error}",
+            )
 
     def _copy_database_path(self):
         QApplication.clipboard().setText(str(self.chat_storage.db_path))
@@ -1599,6 +1703,12 @@ class MainWindow(QMainWindow):
             )
             event.ignore()
             return
+
+        if hasattr(self, "system_page"):
+            self.system_page.stop_monitoring()
+
+        if hasattr(self, "file_manager_page"):
+            self.file_manager_page.stop_search()
 
         if hasattr(self, "reminder_timer"):
             self.reminder_timer.stop()
