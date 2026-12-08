@@ -8,9 +8,7 @@ from pathlib import Path
 from app.services.application_service import ApplicationService
 
 
-DEFAULT_DATABASE = (
-    Path(__file__).resolve().parents[2] / "data" / "jarvis.db"
-)
+from app.core.paths import DEFAULT_DATABASE, prepare_database
 
 
 class ShortcutService:
@@ -18,7 +16,12 @@ class ShortcutService:
     MAX_PROMPT_LENGTH = 4000
 
     def __init__(self, db_path=None):
-        self.db_path = Path(db_path) if db_path else DEFAULT_DATABASE
+        if db_path is None:
+            prepare_database()
+            self.db_path = DEFAULT_DATABASE
+        else:
+            self.db_path = Path(db_path)
+
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.application_ids = set(ApplicationService.APPLICATIONS)
         self.initialize()

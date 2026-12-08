@@ -1,13 +1,14 @@
 import json
 from groq import Groq
 
-from app.core.config import GROQ_API_KEY, GROQ_MODEL, validate_config
+from app.core.config import GROQ_MODEL, get_api_key, validate_config
 
 
 class AIService:
     def __init__(self):
-        validate_config()
-        self.client = Groq(api_key=GROQ_API_KEY)
+        api_key = get_api_key()
+        validate_config(api_key=api_key, model=GROQ_MODEL)
+        self.client = Groq(api_key=api_key)
         self.model = GROQ_MODEL
 
     def generate_reply(self, message, history=None, cancellation_event=None):

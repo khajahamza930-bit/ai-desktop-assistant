@@ -14,3 +14,8 @@ backups/
 .env.backup-*
 # Local editor settings
 .vscode/
+
+# Generated build and release files
+build/
+dist/
+release/

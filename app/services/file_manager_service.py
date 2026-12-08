@@ -7,9 +7,7 @@ import sqlite3
 import string
 
 
-DEFAULT_DATABASE = (
-    Path(__file__).resolve().parents[2] / "data" / "jarvis.db"
-)
+from app.core.paths import DEFAULT_DATABASE, prepare_database
 
 
 class FileManagerService:
@@ -19,7 +17,12 @@ class FileManagerService:
     MAX_RECENT_VISITS = 10
 
     def __init__(self, db_path=None):
-        self.db_path = Path(db_path) if db_path else DEFAULT_DATABASE
+        if db_path is None:
+            prepare_database()
+            self.db_path = DEFAULT_DATABASE
+        else:
+            self.db_path = Path(db_path)
+
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.initialize_favorites()
         self.initialize_recent_visits()

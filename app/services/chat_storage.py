@@ -6,13 +6,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_DATABASE = PROJECT_ROOT / "data" / "jarvis.db"
+from app.core.paths import DEFAULT_DATABASE, prepare_database
 
 
 class ChatStorage:
     def __init__(self, db_path=None):
-        self.db_path = Path(db_path) if db_path else DEFAULT_DATABASE
+        if db_path is None:
+            prepare_database()
+            self.db_path = DEFAULT_DATABASE
+        else:
+            self.db_path = Path(db_path)
+
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.initialize()
 
