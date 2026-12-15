@@ -1,181 +1,283 @@
-
 # NXT — AI Desktop Assistant
 
-A Windows desktop assistant built with Python, PySide6, and Groq. It combines AI conversations, application commands, task reminders, file management, and system monitoring in one desktop application.
+
+
+A Windows based desktop application which uses Python, PySide6 and Groq to provide an integrated solution comprising AI, application execution, task and note functionality and file handling – all within one application.
+
+
 
 ## About
 
-NXT is a personal desktop assistant project developed to bring useful desktop tools and AI-powered features together in one application.
 
-The application provides a graphical interface for interacting with an AI assistant, managing tasks, launching supported applications, and working with files and folders.
+
+NXT is a personal project which aims to integrate various desktop tools and AI functionality into a single application.
+
+
+
+It allows users to interact with an AI, manage tasks and start applications (those that are supported), as well as handle files and folders.
+
+
 
 ## Features
 
-### AI Chat
-- Chat with an AI model through the Groq API.
-- Configure the AI model used by the application.
-- Store conversations locally using SQLite.
-- Browse previous conversations from the chat history.
 
-### Quick Actions
-- Create custom shortcut buttons.
-- Launch supported applications using shortcuts.
-- Save AI prompts for frequently used tasks.
-- Add, update, and remove shortcuts.
 
-### Application Commands
-- Launch supported desktop applications using text commands.
-- Understand supported English and Hindi/Hinglish commands.
-- Open applications such as Notepad, Calculator, File Explorer, and Visual Studio Code.
+AI Chat
 
-### Tasks and Reminders
-- Create and manage tasks.
-- Set reminder dates and times.
-- Receive notifications for due reminders through Windows notifications or an application message fallback.
+Chat with AI (via Groq API).
 
-### File Manager
-- Browse drives, folders, and directories.
-- Search for files.
-- Create folders.
-- Copy, move, rename, and delete files.
-- Preview supported text files.
-- View file information.
-- Manage favorite folders and recently visited locations.
+Define which AI is used.
 
-### System Dashboard
-- View CPU usage.
-- Monitor memory usage.
-- View battery information.
-- Display NVIDIA GPU information when supported monitoring information is available.
 
-### Settings and Security
-- Manage application preferences.
-- Store API credentials using Windows credential storage.
 
-## Technology Stack
+Save chat history to local device (SQLite).
 
-| Technology | Purpose |
-|---|---|
-| Python | Main programming language |
-| PySide6 | Desktop graphical interface |
-| Groq API | AI-powered conversations |
-| SQLite | Local application data storage |
-| python-dotenv | Environment configuration |
-| keyring | Secure credential storage |
+Access past chats.
 
-## Project Structure
+Quick Actions
+
+Define personalised buttons.
+
+Start supported applications via defined buttons.
+
+Save commonly used AI prompts.
+
+Add, edit and delete buttons.
+
+
+
+Application Commands
+
+Start supported applications using text-based commands.
+
+Understand both English and Hindi (and Hinglish) text commands.
+
+Applications that can be started include: Notepad, Calculator, File Explorer and Visual Studio Code.
+
+Tasks & Notes
+
+Define tasks.
+
+Define dates/times for notes/reminders.
+
+Receive alerts (either via Windows or via a message within the application) when notes/reminders are due.
+
+File Manager
+
+Access computers drives, folders and directories.
+
+Search for files.
+
+Create new folders.
+
+Copy, move, rename and delete files.
+
+View contents of supported text files.
+
+Access details relating to files.
+
+Define favourite folders and access recent folders.
+
+System Information
+
+See details regarding:
+
+CPU
+
+Memory
+
+Battery
+
+NVIDIA graphics card (where supported)
+
+Settings & Credentials
+
+Define settings.
+
+Store credentials (for accessing APIs) securely in Windows credential store.
+
+Technology
+
+
+
+Python – primary language
+
+
+
+PySide6 – for building the application GUI
+
+Groq API – to enable AI chat
+
+
+
+SQLite – for storing application data locally
+
+python-dotenv – to define environment variables
+
+keyring – to securely store credentials
+
+
+
+Project
 
 ```text
+
 AI-Desktop-Assistant/
+
 │
+
 ├── app/
-│   ├── core/
-│   ├── services/
-│   └── ui/
+
+│ ├── core/
+
+│ ├── services/
+
+│ └── ui/
+
 │
+
 ├── data/
+
 ├── tests/
+
 ├── main.py
+
 ├── requirements.txt
+
 ├── .gitignore
+
 └── README.md
+
 ```
 
-## Requirements
+Requirements
 
-Before running NXT, make sure you have:
+Prior to starting NXT ensure that you have:
 
-- Windows 10 or later.
-- Python 3.13.
-- Git.
-- An internet connection for Groq API access.
+Windows 10 or newer.
+
+Python version 3.13.
+
+Git.
+
+Internet access (to allow access to the Groq API).
 
 ## Installation
 
-### 1. Clone the repository
+Clone the code-base
 
 ```powershell
+
 git clone https://github.com/khajahamza930-bit/ai-desktop-assistant.git
+
 cd ai-desktop-assistant
+
 ```
 
-### 2. Create a virtual environment
+Set up a virtual environment
 
 ```powershell
+
 py -3.13 -m venv .venv
+
 ```
 
-### 3. Activate the environment
+Activate virtual environment
 
 ```powershell
+
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned
+
 .\.venv\Scripts\Activate.ps1
+
 ```
 
-### 4. Install dependencies
+Install packages
 
 ```powershell
+
 python -m pip install --upgrade pip
+
 pip install -r requirements.txt
+
 ```
 
-## Groq API Configuration
+Groq API
 
-NXT uses the Groq API to generate AI responses.
+As mentioned above, NXT uses the Groq API to provide AI chat functionality.
 
-1. Create an API key through the Groq developer platform.
-2. Open NXT and configure your API key through the application's supported credential settings.
-3. Select the configured AI model.
-4. Make sure your computer has an internet connection when using AI chat.
+Follow these steps to set up your Groq API key:
 
-The default configured model is:
+1. Generate a Groq API key (via the Groq developer site).
+
+2. Start NXT and use the application’s facilities to enter your Groq API key (these facilities support setting-up credentials).
+
+3. Choose which AI to use (from those configured).
+
+4. Ensure that your machine is connected to the Internet when using the AI chat facility.
+
+By default, the following AI will be set up:
 
 ```text
+
 openai/gpt-oss-20b
+
 ```
 
-Keep your API key private. Do not upload it to GitHub or share it publicly.
+Never disclose your Groq API key. Avoid uploading it to GitHub and never publish it.
 
-## Running the Application
+Execute Application
 
-After installing the dependencies and configuring your API credentials, run:
+Once dependencies are installed and your Groq API key has been set up, start NXT by executing:
 
 ```powershell
+
 python main.py
+
 ```
 
-## Running Tests
+Execute Tests
 
-The project includes automated tests for its application services and functionality.
+Automated testing has been implemented to test both the application and features provided by NXT.
 
-Run the test suite with:
+To execute the tests use:
 
 ```powershell
+
 python -m pytest -q tests
+
 ```
 
-## Data Storage
+Data
 
-NXT uses SQLite for local application data, including conversations, tasks, and shortcuts.
+As noted above, NXT stores application related information (including chat, tasks and buttons) locally using SQLite.
 
-The database is stored locally under the `data` directory. Local database files and environment configuration are excluded from Git through `.gitignore`.
+Local files (both the SQLite database and environmental setup information) are not included in Git (they are ignored via .gitignore).
 
-## Future Improvements
+Improvements
 
-This project is still being developed. Possible areas for improvement include:
+Further enhancements may be made to this project including:
 
-- Expanding application command support.
-- Improving the AI assistant's capabilities.
-- Adding more desktop automation features.
-- Improving the user interface and user experience.
-- Expanding automated test coverage.
+Increasing the range of supported commands to control applications.
 
-## Project Status
+Enhancing the AI functionality.
 
-NXT is an actively developed personal project. Features and functionality may change as development continues.
+Introducing further desktop automation functionality.
 
-## Author
+Enhancing the application’s interface and improving the user experience.
 
-**Khaja Ameen Uddin**
+Further developing automated testing.
 
-B.Tech — Computer Science and Engineering (Artificial Intelligence and Machine Learning)
+Project
+
+
+
+NXT is a personal project which is currently under active development. As such, additional features and/or functionality may be introduced in future.
+
+
+
+Khaja Ameen Uddin
+
+
+
+B.Tech – Computer Science and Engineering (Artificial Intelligence and Machine Learning)
